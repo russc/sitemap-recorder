@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture App</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #f3f4f6;
+      }
+      fx-shell {
+        display: block;
+        min-height: 100vh;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+  Fixture for Sitemap Recorder: a pushState-routed SPA built entirely from shadow-DOM custom
+  elements (some named like Ionic components), click-handler-only navigation (no <a>),
+  a modal overlay, a cookie banner (interrupt), a login page and a never-visited link.
+-->
+    <fx-shell></fx-shell>
+    <script>
+      // ---- ion-button: host with a shadow <button class="button-native"> like real Ionic
+      class IonButton extends HTMLElement {
+        constructor() {
+          super();
+          const r = this.attachShadow({ mode: 'open' });
+          r.innerHTML = `<style>:host{display:inline-block;cursor:pointer} button{padding:8px 14px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer}</style><button class="button-native"><slot></slot></button>`;
+        }
+      }
+      customElements.define('ion-button', IonButton);
+
+      // ---- ion-item[button][routerlink]
+      class IonItem extends HTMLElement {
+        constructor() {
+          super();
+          const r = this.attachShadow({ mode: 'open' });
+          r.innerHTML = `<style>:host{display:block;padding:12px;background:#fff;border-bottom:1px solid #e5e7eb;cursor:pointer}</style><div class="item-inner"><slot></slot></div>`;
+        }
+      }
+      customElements.define('ion-item', IonItem);
+
+      // ---- web components that are clickable without any of the usual markers
+
+      // 1) only a click listener on the host: no role, no href, no pointer cursor
+      class FxCard extends HTMLElement {
+        constructor() {
+          super();
+          const r = this.attachShadow({ mode: 'open' });
+          r.innerHTML = `<style>:host{display:block;padding:12px;margin-top:12px;background:#fff;width:260px}</style><slot>Listener-only card</slot>`;
+          this.addEventListener('click', () => go('/contact'));
+        }
+      }
+      customElements.define('fx-card', FxCard);
+
+      // 2) href attribute on a custom element (navigation handled by the shell)
+      class FxLink extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML =
+            `<style>:host{display:inline-block;color:#7c3aed;text-decoration:underline}</style><slot></slot>`;
+        }
+      }
+      customElements.define('fx-link', FxLink);
+
+      // 3) focusable on purpose (tabindex) and display:contents (no box of its own)
+      class FxTab extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML =
+            `<style>:host{display:contents}</style><span style="display:inline-block;padding:6px 10px;border:1px dashed #6b7280"><slot></slot></span>`;
+        }
+      }
+      customElements.define('fx-tab', FxTab);
+
+      // 4) defined late, like lazy-loaded Ionic / Stencil components
+      setTimeout(() => {
+        customElements.define(
+          'fx-lazy',
+          class extends HTMLElement {
+            constructor() {
+              super();
+              this.attachShadow({ mode: 'open' }).innerHTML =
+                `<button data-go="/account">Lazy button</button>`;
+            }
+          },
+        );
+      }, 1200);
+
+      const PAGES = {
+        '/': {
+          title: 'Home',
+          render: () => `
+      <h1>Home</h1>
+      <div class="row">
+        <ion-button data-go="/products">Browse products</ion-button>
+        <ion-button data-go="/about">About us</ion-button>
+        <ion-button data-open="help">Help</ion-button>
+        <ion-button data-noop>Do nothing</ion-button>
+      </div>
+      <fx-card>Listener-only card</fx-card>
+      <p><fx-link href="/contact">Web component link</fx-link> <fx-tab tabindex="0" data-go="/products">Focusable tab</fx-tab> <fx-lazy></fx-lazy></p>
+      <p><a href="/never-visited">A link nobody clicked</a></p>
+      <p><a href="https://example.org/" target="_blank" rel="noopener">External site</a></p>`,
+        },
+        '/products': {
+          title: 'Products',
+          render: () => `
+      <h1>Products</h1>
+      ${[1, 2, 3].map((i) => `<ion-item button routerlink="/products/${i}">Product ${i}</ion-item>`).join('')}
+      <div class="card" data-go="/products/3" style="cursor:pointer;margin-top:12px;padding:12px;background:#fff">Featured (click-handler card)</div>`,
+        },
+        '/about': {
+          title: 'About',
+          render: () =>
+            `<h1>About</h1><p>We make things.</p><ion-button data-go="/contact">Contact</ion-button>`,
+        },
+        '/contact': { title: 'Contact', render: () => `<h1>Contact</h1><p>Say hi.</p>` },
+        '/login': {
+          title: 'Login',
+          render: () =>
+            `<h1>Login</h1><input type="text" placeholder="user"><input type="password" placeholder="password"><ion-button data-go="/account">Sign in</ion-button>`,
+        },
+        '/account': { title: 'Account', render: () => `<h1>Account</h1><p>Private stuff.</p>` },
+      };
+      function pageFor(path) {
+        const m = /^\/products\/(\d+)$/.exec(path);
+        if (m)
+          return {
+            title: 'Product ' + m[1],
+            render: () =>
+              `<h1>Product ${m[1]}</h1><ion-button data-go="/products">Back to products</ion-button>`,
+          };
+        return PAGES[path] || { title: 'Not found', render: () => '<h1>404</h1>' };
+      }
+
+      class FxShell extends HTMLElement {
+        constructor() {
+          super();
+          const r = this.attachShadow({ mode: 'open' });
+          r.innerHTML = `
+      <style>
+        nav{display:flex;gap:12px;padding:10px 16px;background:#111827}
+        nav button{background:transparent;color:#fff;border:1px solid #374151;border-radius:6px;padding:6px 10px;cursor:pointer}
+        main{padding:16px} .row{display:flex;gap:10px;flex-wrap:wrap}
+        .banner{position:fixed;left:0;right:0;bottom:0;background:#1f2937;color:#fff;padding:14px 18px;display:flex;gap:12px;align-items:center;z-index:50}
+        .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:40}
+        .modal .box{background:#fff;padding:18px 22px;border-radius:10px;min-width:280px}
+      </style>
+      <nav>
+        <button data-go="/">Home</button>
+        <button data-go="/products">Products</button>
+        <button data-go="/about">About</button>
+        <button data-go="/login">Login</button>
+      </nav>
+      <main></main>
+      <div class="slot"></div>
+      <div class="banner-slot"></div>`;
+          this.main = r.querySelector('main');
+          this.slotEl = r.querySelector('.slot');
+          this.bannerEl = r.querySelector('.banner-slot');
+          r.addEventListener('click', (e) => {
+            const t = e
+              .composedPath()
+              .find(
+                (n) =>
+                  n.dataset &&
+                  (n.dataset.go ||
+                    n.dataset.open !== undefined ||
+                    n.dataset.close !== undefined ||
+                    n.dataset.accept !== undefined),
+              );
+            if (!t) {
+              const item = e
+                .composedPath()
+                .find(
+                  (n) =>
+                    n.getAttribute &&
+                    (n.getAttribute('routerlink') ||
+                      (n.localName === 'fx-link' && n.getAttribute('href'))),
+                );
+              if (item) go(item.getAttribute('routerlink') || item.getAttribute('href'));
+              return;
+            }
+            if (t.dataset.go) go(t.dataset.go);
+            else if (t.dataset.open !== undefined) this.openModal();
+            else if (t.dataset.close !== undefined) this.closeModal();
+            else if (t.dataset.accept !== undefined) {
+              localStorage.setItem('fx-consent', '1');
+              this.bannerEl.innerHTML = '';
+            }
+          });
+        }
+        connectedCallback() {
+          window.addEventListener('popstate', () => this.show());
+          this.show();
+          if (!localStorage.getItem('fx-consent')) {
+            this.bannerEl.innerHTML = `<div class="banner" id="cookie-banner"><span>We use cookies to improve your experience (GDPR consent).</span>
+        <ion-button data-accept>Accept all</ion-button><button data-accept>Reject</button></div>`;
+          }
+        }
+        show() {
+          const p = pageFor(location.pathname);
+          document.title = p.title + ' - Fixture';
+          this.main.innerHTML = p.render();
+          this.closeModal();
+        }
+        openModal() {
+          this.slotEl.innerHTML = `<div class="modal" role="dialog" aria-label="Help"><div class="box"><h2>Help</h2><p>Need assistance?</p>
+      <ion-button data-go="/about">Read about us</ion-button> <ion-button data-close>Close</ion-button></div></div>`;
+        }
+        closeModal() {
+          this.slotEl.innerHTML = '';
+        }
+      }
+      customElements.define('fx-shell', FxShell);
+
+      function go(path) {
+        if (location.pathname === path) return;
+        history.pushState({}, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    </script>
+  </body>
+</html>

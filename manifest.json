@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Sitemap Recorder",
+  "version": "0.1.0",
+  "description": "Builds a de-duplicated structural map of a site (pages, overlays, links) while you click around, with coverage heatmap and mindmap export.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "webNavigation", "storage", "sidePanel", "scripting", "unlimitedStorage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "Sitemap Recorder" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "commands": {
+    "toggle-heatmap": {
+      "suggested_key": { "default": "Alt+Shift+H" },
+      "description": "Toggle the coverage heatmap"
+    },
+    "capture-now": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Re-capture a screenshot and re-scan the current state"
+    }
+  },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+}

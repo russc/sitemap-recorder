@@ -1,0 +1,6 @@
+node_modules
+dist
+build
+package-lock.json
+# contains {{placeholders}} inside <script> tags that prettier would rewrite
+src/sidepanel/export-page.html

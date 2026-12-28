@@ -1,0 +1,306 @@
+/* Styles for the recorder side panel. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --card: #f9fafb;
+
+  --accent: #2563eb;
+  --ok: #16a34a;
+  --bad: #dc2626;
+  --warn: #d97706;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111827;
+    --fg: #f3f4f6;
+    --muted: #9ca3af;
+    --line: #374151;
+    --card: #1f2937;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+
+#app {
+  padding: 10px 12px 40px;
+}
+
+h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- collapsible sections ---- */
+
+details {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+details > summary {
+  margin-bottom: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ---- form controls ---- */
+
+button,
+select,
+input[type='text'],
+textarea {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button.rec {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: #fff;
+}
+
+button.small {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+button.danger {
+  color: var(--bad);
+}
+
+textarea {
+  width: 100%;
+  min-height: 54px;
+  resize: vertical;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+}
+
+label.row,
+.toggles label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* ---- header ---- */
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.origin {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+/* ---- summary cards and progress bars ---- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.card {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  text-align: center;
+}
+
+.card b {
+  display: block;
+  font-size: 16px;
+}
+
+.card span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bar {
+  height: 8px;
+  margin: 4px 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.bar > i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+/* ---- list rows ---- */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.item .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.node-shot {
+  width: 100%;
+  height: auto;
+  max-height: 180px;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: top;
+}
+
+.pill {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--line);
+  font-size: 10px;
+}
+
+.pill.bad {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.pill.ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* ---- live feed ---- */
+
+.feed li {
+  margin-bottom: 2px;
+}
+
+.feed .new {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.feed .noop,
+.feed .external {
+  color: var(--muted);
+}
+
+.feed .interrupt {
+  color: var(--warn);
+}
+
+/* ---- misc ---- */
+
+.hint {
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+}
+
+.toast {
+  position: fixed;
+  right: 12px;
+  bottom: 10px;
+  left: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #111827;
+  color: #fff;
+}
