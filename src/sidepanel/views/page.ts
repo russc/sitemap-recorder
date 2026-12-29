@@ -1,7 +1,12 @@
 /** "Page" tab: add the open page to the map, then name the components on it. */
 import { componentTree, ComponentTreeNode, flattenPages } from '../../shared/sitemap';
 import type { SuggestionItem } from '../../shared/messages';
-import type { PageNode } from '../../shared/types';
+import {
+  PROPERTY_TYPES,
+  type ComponentInstance,
+  type ComponentProperty,
+  type PageNode,
+} from '../../shared/types';
 import { esc } from '../html';
 import { isOpen } from '../store';
 import type { ViewContext } from './context';
@@ -111,6 +116,42 @@ function suggestionsView(ctx: ViewContext): string {
 
 // ---------------------------------------------------------------- components of the working page
 
+function propertyRow(component: ComponentInstance, property: ComponentProperty): string {
+  const types = PROPERTY_TYPES.map(
+    (type) =>
+      `<option value="${type}" ${type === property.type ? 'selected' : ''}>${type}</option>`,
+  ).join('');
+  return `
+    <div class="property">
+      <input type="text" data-prop-name="${esc(property.id)}" data-comp="${esc(component.id)}"
+             value="${esc(property.name)}" title="Property name">
+      <select data-prop-type="${esc(property.id)}" data-comp="${esc(component.id)}">${types}</select>
+      <button class="small danger" data-act="prop-delete" data-id="${esc(component.id)}"
+              data-prop="${esc(property.id)}" title="Remove this property">&#10005;</button>
+    </div>`;
+}
+
+/** Variant, container flag and the labelled parts of one component. */
+function componentDetails(component: ComponentInstance): string {
+  const variant = `
+    <input type="text" data-comp-variant="${esc(component.id)}" value="${esc(component.variant ?? '')}"
+           placeholder="Variant (e.g. Horizontal)">`;
+  const container = `
+    <label class="row small">
+      <input type="checkbox" data-comp-container="${esc(component.id)}" ${component.container ? 'checked' : ''}>
+      Container (holds other components)
+    </label>`;
+  if (component.container) return variant + container;
+
+  const properties = (component.properties ?? []).map((p) => propertyRow(component, p)).join('');
+  const label = component.properties?.length ? 'Edit parts' : 'Label parts';
+  return `
+    ${variant}
+    ${container}
+    ${properties ? `<div class="properties">${properties}</div>` : ''}
+    <button class="small" data-act="comp-parts" data-id="${esc(component.id)}">${label}</button>`;
+}
+
 function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number): string {
   const c = node.component;
   const thumb = c.shot
@@ -134,6 +175,7 @@ function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number):
             c.clipped ? ' <span class="pill">cut off</span>' : ''
           }
         </div>
+        ${componentDetails(c)}
         <select data-comp-parent="${esc(c.id)}" title="Contained in">
           <option value="">Not inside another component</option>${others}
         </select>

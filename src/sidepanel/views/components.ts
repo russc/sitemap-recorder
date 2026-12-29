@@ -60,6 +60,7 @@ function namesSection(ctx: ViewContext): string {
           <div class="grow stack">
             <input type="text" data-rename-name="${esc(entry.name)}" value="${esc(entry.name)}" title="Rename everywhere">
             <div class="muted small">${entry.count} on ${entry.pages} page${entry.pages === 1 ? '' : 's'}</div>
+            ${entry.variants.length ? `<div class="muted small">Variants: ${entry.variants.map(esc).join(', ')}</div>` : ''}
             ${select}
           </div>
         </div>`;
@@ -99,7 +100,7 @@ function catalogSection(ctx: ViewContext): string {
             <div class="item comp" data-highlight="${esc(instance.componentId)}">
               ${thumb}
               <div class="grow stack">
-                <b>${esc(instance.name)}</b>
+                <b>${esc(instance.name)}</b>${instance.variant ? ` <span class="pill">${esc(instance.variant)}</span>` : ''}${instance.container ? ' <span class="pill">container</span>' : ''}
                 <span class="muted small">${esc(instance.pagePath.join(' / '))}</span>
                 ${override}
               </div>

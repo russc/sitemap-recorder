@@ -310,9 +310,21 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return ok();
     }
 
-    case 'panel:labelParts':
-      void sendToTab(msg.tabId, { type: 'parts', id: msg.id });
-      return { ok: true };
+    case 'panel:labelParts': {
+      // parts are picked in select mode, so switch it on first
+      const tab = await activeTab(msg.tabId);
+      const origin = tab?.url ? originOf(tab.url) : null;
+      if (!tab?.id || !tab.url || !origin) return fail('Open an http(s) page first.');
+      const state = ensureTab(tab.id, origin, tab.url, tab.title ?? '');
+      if (!state.selecting) {
+        state.selecting = true;
+        persistTabs();
+        await pushSync(tab.id);
+        broadcast(origin);
+      }
+      void sendToTab(tab.id, { type: 'parts', id: msg.id });
+      return ok(tab.id);
+    }
 
     case 'panel:setParent': {
       const map = await getMap(msg.origin);

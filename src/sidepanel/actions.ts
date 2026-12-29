@@ -2,7 +2,7 @@
 import { parseImport } from '../shared/import';
 import type { PanelMsg } from '../shared/messages';
 import { childPages } from '../shared/sitemap';
-import type { Rules } from '../shared/types';
+import type { PropertyType, Rules } from '../shared/types';
 import { buildExport, download, exportBaseName } from './export';
 import { call, refresh, render, store, TabName, toast } from './store';
 
@@ -147,6 +147,14 @@ export async function onClick(event: MouseEvent) {
 
     case 'comp-shot':
       await call({ type: 'panel:recaptureComponent', origin, id, tabId: tab.id });
+      break;
+
+    case 'comp-parts':
+      await call({ type: 'panel:labelParts', tabId: tab.id, id });
+      break;
+
+    case 'prop-delete':
+      await call({ type: 'panel:deleteProperty', origin, id, propertyId: button.dataset.prop! });
       break;
 
     case 'comp-delete':
@@ -302,6 +310,30 @@ function messageForOriginField(origin: string, input: HTMLInputElement): PanelMs
 
   if (data.compName) {
     return { type: 'panel:renameComponent', origin, id: data.compName, name: input.value };
+  }
+  if (data.compVariant !== undefined) {
+    return { type: 'panel:setVariant', origin, id: data.compVariant, variant: input.value };
+  }
+  if (data.compContainer !== undefined) {
+    return { type: 'panel:setContainer', origin, id: data.compContainer, container: input.checked };
+  }
+  if (data.propName && data.comp) {
+    return {
+      type: 'panel:renameProperty',
+      origin,
+      id: data.comp,
+      propertyId: data.propName,
+      name: input.value,
+    };
+  }
+  if (data.propType && data.comp) {
+    return {
+      type: 'panel:renameProperty',
+      origin,
+      id: data.comp,
+      propertyId: data.propType,
+      propertyType: input.value as PropertyType,
+    };
   }
   if (data.compParent !== undefined && data.compParent !== '') {
     return { type: 'panel:setParent', origin, id: data.compParent, parentId: input.value || null };

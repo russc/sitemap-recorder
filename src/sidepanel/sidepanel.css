@@ -311,6 +311,31 @@ label.row,
   width: 100%;
 }
 
+/* labelled parts of a component */
+.properties {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.property {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.item.comp .property input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.item.comp .property select {
+  width: 84px;
+}
+
 .thumb {
   flex: none;
   width: 56px;
