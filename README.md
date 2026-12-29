@@ -32,7 +32,11 @@ npm run build        # writes the extension to dist/
    - "Also use this name for N similar elements" names every look-alike on the page in one go.
    - Names you used before are offered as one-click chips.
    - Components inside other components become children automatically (naming a container adopts the components that are already inside it).
+   - **Variant** (optional free text, e.g. "Horizontal") tells apart versions of the same component. Variants you used with a name are offered as chips.
+   - **Single component** or **Container**: a container holds other components and is not labelled further.
    - Hold `Shift` while clicking to use the page normally. Turn on **Inspect any element** in the settings to pick things that are not outlined.
+   - **Label parts.** After saving a single component, its inner elements are outlined. Click one, name it (for example `Image`, `Title`, `Action`) and pick a type (image, icon, text, button, link, input, other; guessed from the tag). Press `Enter` or `Esc` when you are done; skipping is fine. Reopen it later with **Label parts** / **Edit parts** in the panel or in the component's edit popover.
+   - After labelling, "Apply N labels to M similar components?" copies them to look-alikes with the same name and variant (`Enter` applies, `Esc` skips). Parts are stored as a child-index path from the component, so they carry over to elements with the same markup.
 3. **Review suggestions.** After you named a few elements, look-alikes on this and other pages are outlined with dashed amber boxes and a `Name?` label. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects. The panel lists them too, with **Accept all**. Hover a row to see the element on the page.
 4. **Arrange.** In **Structure**, drag pages onto each other (or use the arrows) to change the hierarchy. A line between rows places a page there. In the Page tab, each component has a "contained in" setting for fixing nesting.
 5. **Map to the design system.** In **Components**, load a list (JSON or CSV with `name`, `category`, `description`), then choose a design-system component for each name. The catalog below groups every instance by the component it maps to; a single instance can override its name's mapping.
@@ -64,7 +68,7 @@ Shadow DOM is searched too. Elements that are too small or as large as the page 
 
 Every named element is remembered as a _signature_: its tag, role, Angular host marker, normalized classes (framework noise removed), attribute names that describe variants, the shape of its children (`div[img,h3,p]|button[]`) and a coarse size class. Text, ids and positions are ignored, so "Product Card" with different data still matches.
 
-- A candidate that is similar enough to a labelled element is suggested with that name (_high_ or _medium_ confidence; the minimum is a setting).
+- A candidate that is similar enough to a labelled element is suggested with that name and variant, shown as `Card (Horizontal)?` (_high_ or _medium_ confidence; the minimum is a setting).
 - Rejecting a suggestion remembers it: the same name is not suggested again for look-alikes once rejections outweigh acceptances.
 - Learning is per site by default. **Share what is learned between sites** in the settings also uses names from other sites.
 - The **Learned** tab lists what is remembered and lets you forget single examples or everything.
@@ -90,7 +94,7 @@ Import a `sitemap.json` in **Data**. Only what is missing is merged in. Maps rec
 `sitemap.json` is meant for scripts and can be imported again. It has:
 
 - `tree`: pages as you arranged them, each with its `components` (nested the way you nested them) and `children` pages.
-- `pages` and `components`: flat records with their screenshot file name, selectors (shadow-piercing, joined with `>>>`), signature and design-system mapping.
+- `pages` and `components`: flat records with their screenshot file name, `variant`, `container`, `properties` (`name`, `type`, `tag`, and `path`, the child indexes from the component root: shadow-root children first, then light children), selectors (shadow-piercing, joined with `>>>`), signature and design-system mapping.
 - `catalog`: instances grouped by design-system component, `designSystem`, `mappings` and the `learned` examples.
 
 ## Limits
@@ -117,9 +121,10 @@ npm run fixture       # serves test-fixture/ at http://localhost:4173
 
 ```
 src/shared/        data model and pure logic: types, signature, learning, map/* (pages, components,
-                   mappings, catalog), migrate, import, export, tree
+                   properties, mappings, catalog), migrate, import, export, tree
 src/background/    service worker: state, messaging, screenshots, learned store, content/panel handlers
 src/content/       page side: candidates, features, overlay (+ css), popover (+ html), select-mode,
+                   parts-mode and parts (labelling inner elements),
                    dom helpers, main-world-hooks
 src/sidepanel/     panel: store, views/* (page, structure, components, learned, data, settings),
                    actions, export (+ sidepanel.html / .css)

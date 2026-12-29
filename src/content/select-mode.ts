@@ -244,6 +244,7 @@ export class SelectMode {
         id: 'sg' + hash(cssPath(candidate.el)),
         el: candidate.el,
         name: guess.name,
+        variant: guess.variant,
         confidence: guess.confidence,
         score: guess.score,
         signature: candidate.signature,
@@ -259,6 +260,7 @@ export class SelectMode {
     const items: SuggestionItem[] = this.suggestions.map((s) => ({
       id: s.id,
       name: s.name,
+      variant: s.variant,
       confidence: s.confidence,
       score: Math.round(s.score * 100) / 100,
       tag: s.el.localName,
@@ -315,7 +317,8 @@ export class SelectMode {
           : index === this.focusIndex
             ? 'focus'
             : 'suggestion';
-      add(this.boxFor(s.el, kind, `${s.name}?`));
+      const title = s.variant ? `${s.name} (${s.variant})` : s.name;
+      add(this.boxFor(s.el, kind, `${title}?`));
     });
 
     const current = this.target ? this.target.chain[this.target.index] : null;

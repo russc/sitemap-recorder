@@ -152,6 +152,13 @@ export class Popover {
     ).checked = true;
     this.$<HTMLSelectElement>('select.ptype').value = o.partType;
 
+    // Enter and Esc work from every field, not just the text inputs
+    const fields = this.root!.querySelectorAll<HTMLElement>('input[name="kind"], select.ptype');
+    for (const field of fields) {
+      field.onkeydown = (event) => this.onKey(event);
+      field.onkeyup = (event) => event.stopPropagation();
+    }
+
     const similar = this.$<HTMLLabelElement>('label.similar');
     similar.hidden = o.similarCount < 1;
     similar.querySelector('span')!.textContent =

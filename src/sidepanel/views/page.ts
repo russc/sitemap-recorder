@@ -87,7 +87,7 @@ function suggestionRow(item: SuggestionItem): string {
   return `
     <div class="item" data-highlight="${esc(item.id)}">
       <div class="grow" title="${esc(detail)}">
-        <b>${esc(item.name)}</b>
+        <b>${esc(item.name)}</b>${item.variant ? ` <span class="pill">${esc(item.variant)}</span>` : ''}
         <span class="pill ${item.confidence === 'high' ? 'ok' : ''}">${item.confidence}</span>
         <span class="muted">${esc(detail)}</span>
       </div>
