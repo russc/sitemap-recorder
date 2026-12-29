@@ -79,8 +79,6 @@ export async function handleContent(
       if (!result.ok) return { error: result.error };
       const { component, previousName } = result;
       if (msg.variant !== undefined) setVariant(map, msg.id, msg.variant);
-      if (msg.container !== undefined)
-        patchComponent(map, msg.id, { container: msg.container || undefined });
       if (nameKey(previousName) !== nameKey(component.name)) {
         await updateLearned(origin, (l) =>
           moveExample(

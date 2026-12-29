@@ -59,7 +59,6 @@ export interface ComponentView {
   id: string;
   name: string;
   variant?: string;
-  container?: boolean;
   properties?: ComponentProperty[];
   parentId?: string;
   selectors: Selector[];
@@ -99,7 +98,6 @@ export interface SuggestionItem {
 export interface ComponentDraft {
   name: string;
   variant?: string;
-  container?: boolean;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -126,7 +124,7 @@ export type ContentMsg =
   | { type: 'pageChanged'; url: string; title: string }
   | { type: 'component:add'; drafts: ComponentDraft[]; source: DraftSource }
   | { type: 'component:reject'; signature: Signature; name: string }
-  | { type: 'component:update'; id: string; name: string; variant?: string; container?: boolean }
+  | { type: 'component:update'; id: string; name: string; variant?: string }
   | { type: 'property:add'; componentId: string; property: PropertyInput }
   | { type: 'property:delete'; componentId: string; propertyId: string }
   | { type: 'property:apply'; fromId: string; toIds: string[] }
@@ -201,7 +199,6 @@ export type PanelMsg =
   | { type: 'panel:renameName'; origin: string; from: string; to: string }
   | { type: 'panel:deleteComponent'; origin: string; id: string }
   | { type: 'panel:setVariant'; origin: string; id: string; variant: string }
-  | { type: 'panel:setContainer'; origin: string; id: string; container: boolean }
   | {
       type: 'panel:renameProperty';
       origin: string;

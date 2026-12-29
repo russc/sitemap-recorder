@@ -283,15 +283,6 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return ok();
     }
 
-    case 'panel:setContainer': {
-      const map = await getMap(msg.origin);
-      if (!patchComponent(map, msg.id, { container: msg.container || undefined })) {
-        return fail('Unknown component.');
-      }
-      await afterMutation(msg.origin);
-      return ok();
-    }
-
     case 'panel:renameProperty': {
       const map = await getMap(msg.origin);
       const result = renameProperty(map, msg.id, msg.propertyId, {

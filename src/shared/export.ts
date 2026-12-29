@@ -55,7 +55,6 @@ export function buildExportJson(
     id: node.component.id,
     name: node.component.name,
     variant: node.component.variant,
-    container: node.component.container ?? false,
     tag: node.component.tag,
     properties: node.component.properties,
     selectors: node.component.selectors,

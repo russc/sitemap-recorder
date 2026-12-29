@@ -77,7 +77,7 @@ function tagLine(node: TreeNode): string {
   const tags: string[] = [];
   if (node.kind === 'overlay') tags.push('OVERLAY');
   if (node.kind === 'component') {
-    tags.push(map.components[node.id]?.container ? 'CONTAINER' : 'COMPONENT');
+    tags.push('COMPONENT');
   }
   if (map.pages[node.id]?.requiresAuth) tags.push('LOGIN');
   if (map.components[node.id]?.stale) tags.push('NOT FOUND');

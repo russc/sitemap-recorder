@@ -144,7 +144,6 @@ function componentDetail(component: ComponentInstance): string {
       <span class="pill">&lt;${esc(component.tag)}&gt;</span>
       ${ds ? `<span class="pill s-covered">${esc(ds)}</span>` : '<span class="pill">not mapped</span>'}
       ${component.variant ? `<span class="pill">variant: ${esc(component.variant)}</span>` : ''}
-      ${component.container ? '<span class="pill">container</span>' : ''}
       ${component.stale ? '<span class="pill s-unseen">not found on the page</span>' : ''}
       ${component.clipped ? '<span class="pill">screenshot cut off</span>' : ''}
     </div>

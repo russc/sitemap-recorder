@@ -27,15 +27,14 @@ npm run build        # writes the extension to dist/
 ## Use
 
 1. **Add the page.** Open a page and, in the panel's **Page** tab, give it a name and choose where it belongs (its parent, or top level). For a modal, drawer or popover choose _overlay_ and its parent page. Opening a modal and pressing **Add overlay** does the same for the page you are on.
-2. **Select components.** Press **Select components** (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter`.
+2. **Select components.** Press **Select components** (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter` (this saves it and starts labelling its parts), or use **Save** to stop there.
    - The chips at the top of the popover choose the level: the clicked element or any of its ancestors.
    - "Also use this name for N similar elements" names every look-alike on the page in one go.
    - Names you used before are offered as one-click chips.
-   - Components inside other components become children automatically (naming a container adopts the components that are already inside it).
+   - Components inside other components become children automatically (naming an element adopts the components that are already inside it).
    - **Variant** (optional free text, e.g. "Horizontal") tells apart versions of the same component. Variants you used with a name are offered as chips.
-   - **Single component** or **Container**: a container holds other components and is not labelled further.
    - Hold `Shift` while clicking to use the page normally. Turn on **Inspect any element** in the settings to pick things that are not outlined.
-   - **Label parts.** After saving a single component, its inner elements are outlined. Click one, name it (for example `Image`, `Title`, `Action`) and pick a type (image, icon, text, button, link, input, other; guessed from the tag). Press `Enter` or `Esc` when you are done; skipping is fine. Reopen it later with **Label parts** / **Edit parts** in the panel or in the component's edit popover.
+   - **Label parts.** **Next: label parts** (or `Enter`) saves the component and walks through the elements inside it one at a time, each outlined on the page. Type a property name (for example `Image`, `Title`, `Action`), check the type (image, icon, text, button, link, input, other; guessed from the tag) and press `Next` or `Enter`. Leave the name empty to skip an element. **Back** returns to the previous one, **Done** stops, and the last step says **Finish**. You can also click any outlined element on the page to jump to it. Reopen the walk later with **Label parts** / **Edit parts** in the panel, or **Next** in the component's edit popover.
    - After labelling, "Apply N labels to M similar components?" copies them to look-alikes with the same name and variant (`Enter` applies, `Esc` skips). Parts are stored as a child-index path from the component, so they carry over to elements with the same markup.
 3. **Review suggestions.** After you named a few elements, look-alikes on this and other pages are outlined with dashed amber boxes and a `Name?` label. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects. The panel lists them too, with **Accept all**. Hover a row to see the element on the page.
 4. **Arrange.** In **Structure**, drag pages onto each other (or use the arrows) to change the hierarchy. A line between rows places a page there. In the Page tab, each component has a "contained in" setting for fixing nesting.
@@ -94,7 +93,7 @@ Import a `sitemap.json` in **Data**. Only what is missing is merged in. Maps rec
 `sitemap.json` is meant for scripts and can be imported again. It has:
 
 - `tree`: pages as you arranged them, each with its `components` (nested the way you nested them) and `children` pages.
-- `pages` and `components`: flat records with their screenshot file name, `variant`, `container`, `properties` (`name`, `type`, `tag`, and `path`, the child indexes from the component root: shadow-root children first, then light children), selectors (shadow-piercing, joined with `>>>`), signature and design-system mapping.
+- `pages` and `components`: flat records with their screenshot file name, `variant`, `properties` (`name`, `type`, `tag`, and `path`, the child indexes from the component root: shadow-root children first, then light children), selectors (shadow-piercing, joined with `>>>`), signature and design-system mapping.
 - `catalog`: instances grouped by design-system component, `designSystem`, `mappings` and the `learned` examples.
 
 ## Limits

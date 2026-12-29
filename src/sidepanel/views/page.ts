@@ -131,23 +131,16 @@ function propertyRow(component: ComponentInstance, property: ComponentProperty):
     </div>`;
 }
 
-/** Variant, container flag and the labelled parts of one component. */
+/** Variant and the labelled parts of one component. */
 function componentDetails(component: ComponentInstance): string {
   const variant = `
     <input type="text" data-comp-variant="${esc(component.id)}" value="${esc(component.variant ?? '')}"
            placeholder="Variant (e.g. Horizontal)">`;
-  const container = `
-    <label class="row small">
-      <input type="checkbox" data-comp-container="${esc(component.id)}" ${component.container ? 'checked' : ''}>
-      Container (holds other components)
-    </label>`;
-  if (component.container) return variant + container;
 
   const properties = (component.properties ?? []).map((p) => propertyRow(component, p)).join('');
   const label = component.properties?.length ? 'Edit parts' : 'Label parts';
   return `
     ${variant}
-    ${container}
     ${properties ? `<div class="properties">${properties}</div>` : ''}
     <button class="small" data-act="comp-parts" data-id="${esc(component.id)}">${label}</button>`;
 }

@@ -100,7 +100,7 @@ function catalogSection(ctx: ViewContext): string {
             <div class="item comp" data-highlight="${esc(instance.componentId)}">
               ${thumb}
               <div class="grow stack">
-                <b>${esc(instance.name)}</b>${instance.variant ? ` <span class="pill">${esc(instance.variant)}</span>` : ''}${instance.container ? ' <span class="pill">container</span>' : ''}
+                <b>${esc(instance.name)}</b>${instance.variant ? ` <span class="pill">${esc(instance.variant)}</span>` : ''}
                 <span class="muted small">${esc(instance.pagePath.join(' / '))}</span>
                 ${override}
               </div>

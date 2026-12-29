@@ -95,7 +95,6 @@ function cleanComponent(v: Loose, now: number): ComponentInstance | null {
     parentId: str(v.parentId) || undefined,
     name,
     variant: str(v.variant).trim() || undefined,
-    container: v.container ? true : undefined,
     properties: cleanProperties(v.properties),
     tag: str(v.tag),
     selectors,

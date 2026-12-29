@@ -75,6 +75,7 @@ export class Overlay {
   /** Hide for screenshots without losing state. */
   setHidden(hidden: boolean) {
     this.host.style.visibility = hidden ? 'hidden' : 'visible';
+    if (!hidden) this.popover.refocus(); // hidden elements lose the cursor
   }
 
   // ---------------------------------------------------------------- outlines

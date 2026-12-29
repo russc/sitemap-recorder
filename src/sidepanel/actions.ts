@@ -314,9 +314,6 @@ function messageForOriginField(origin: string, input: HTMLInputElement): PanelMs
   if (data.compVariant !== undefined) {
     return { type: 'panel:setVariant', origin, id: data.compVariant, variant: input.value };
   }
-  if (data.compContainer !== undefined) {
-    return { type: 'panel:setContainer', origin, id: data.compContainer, container: input.checked };
-  }
   if (data.propName && data.comp) {
     return {
       type: 'panel:renameProperty',

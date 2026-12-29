@@ -558,10 +558,10 @@ export class SelectMode {
   private openEdit(id: string, el: Element) {
     this.target = { chain: [el], index: 0, editId: id };
     const view = this.sync?.components.find((c) => c.id === id);
-    this.showPopover(view?.name ?? '', view?.variant ?? '', view?.container ?? false);
+    this.showPopover(view?.name ?? '', view?.variant ?? '');
   }
 
-  private showPopover(name: string, variant = '', container = false) {
+  private showPopover(name: string, variant = '') {
     const target = this.target!;
     const el = target.chain[target.index];
     const box = boxOf(el);
@@ -574,7 +574,6 @@ export class SelectMode {
       names: this.sync?.names ?? [],
       variant,
       variants: this.sync?.variants ?? {},
-      container,
       partType: 'text',
       crumbs: target.chain.map(crumbLabel),
       activeCrumb: target.index,
@@ -594,9 +593,9 @@ export class SelectMode {
         this.previewSimilar = on;
         this.schedule();
       },
-      onSave: (result) => void this.submit(result),
+      onSave: (result) => void this.submit(result, false),
+      onNext: (result) => void this.submit(result, true),
       onDelete: editing ? () => void this.remove(target.editId!) : undefined,
-      onParts: editing && !container ? () => this.labelPartsOf(target.editId!, el) : undefined,
       onCancel: () => this.closePopover(),
     });
     this.schedule();
@@ -609,7 +608,8 @@ export class SelectMode {
     this.schedule();
   }
 
-  private async submit({ name, similar, variant, container }: PopoverResult) {
+  /** Save the component; with `thenParts`, go on to label the elements inside it. */
+  private async submit({ name, similar, variant }: PopoverResult, thenParts: boolean) {
     const target = this.target;
     if (!target) return;
     if (target.editId) {
@@ -618,33 +618,29 @@ export class SelectMode {
         id: target.editId,
         name,
         variant,
-        container,
       });
+      const el = target.chain[target.index];
       this.closePopover();
       this.applyReply(reply);
       this.flash(reply?.error ?? `Saved "${name}"`);
+      if (thenParts && !reply?.error) this.parts.start(target.editId, el);
       return;
     }
     const el = target.chain[target.index];
     const elements = [el, ...(similar ? this.findSimilar(el) : [])];
     this.closePopover();
     const reply = await this.save(
-      elements.map((e) => this.draftFor(e, name, variant, container)),
+      elements.map((e) => this.draftFor(e, name, variant)),
       'manual',
       elements.length === 1 ? `Saved "${name}"` : `Saved "${name}" on ${elements.length} elements`,
     );
 
-    // a single component gets its parts labelled right away
+    // "Next" walks through the parts of the new component
     const ids = reply?.ids;
-    if (ids?.length && !container) {
+    if (thenParts && ids?.length) {
       const siblings = elements.slice(1).map((e, i) => ({ id: ids[i + 1], el: e }));
       this.parts.start(ids[0], el, siblings);
     }
-  }
-
-  private labelPartsOf(id: string, el: Element) {
-    this.closePopover();
-    this.parts.start(id, el);
   }
 
   private async remove(id: string) {
@@ -667,7 +663,7 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- drafts and similar elements
 
-  private draftFor(el: Element, name: string, variant = '', container = false): ComponentDraft {
+  private draftFor(el: Element, name: string, variant = ''): ComponentDraft {
     const parent = this.innermostComponentAround(el);
     const adoptIds = [...this.resolved]
       .filter(([id, inner]) => {
@@ -681,7 +677,6 @@ export class SelectMode {
     return {
       name,
       variant: variant || undefined,
-      container: container || undefined,
       tag: el.localName,
       selectors: buildSelectors(el, textOfElement(el).slice(0, 40)),
       signature: signatureOfElement(el),

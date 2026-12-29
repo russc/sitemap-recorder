@@ -8,7 +8,6 @@ export interface AddComponentInput {
   pageId: string;
   name: string;
   variant?: string;
-  container?: boolean;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -51,7 +50,6 @@ export function addComponent(
     const previousName = existing.name;
     existing.name = name;
     if (input.variant !== undefined) existing.variant = cleanVariant(input.variant);
-    if (input.container !== undefined) existing.container = input.container || undefined;
     existing.selectors = input.selectors;
     existing.signature = input.signature;
     existing.tag = input.tag;
@@ -68,7 +66,6 @@ export function addComponent(
     pageId: input.pageId,
     name,
     variant: cleanVariant(input.variant),
-    container: input.container || undefined,
     tag: input.tag,
     selectors: input.selectors,
     signature: input.signature,
@@ -132,10 +129,7 @@ export function patchComponent(
   map: SiteMap,
   id: string,
   patch: Partial<
-    Pick<
-      ComponentInstance,
-      'stale' | 'shot' | 'clipped' | 'rect' | 'designSystemId' | 'text' | 'container'
-    >
+    Pick<ComponentInstance, 'stale' | 'shot' | 'clipped' | 'rect' | 'designSystemId' | 'text'>
   >,
   now = Date.now(),
 ): ComponentInstance | undefined {

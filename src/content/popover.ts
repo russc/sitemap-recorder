@@ -4,13 +4,12 @@ import { nameKey } from '../shared/types';
 import template from './popover.html';
 
 /** What the popover is for: a new or existing component, or a part (property) inside one. */
-export type PopoverMode = 'new' | 'edit' | 'part' | 'part-edit';
+export type PopoverMode = 'new' | 'edit' | 'part';
 
 export interface PopoverResult {
   name: string;
   similar: boolean;
   variant: string;
-  container: boolean;
   /** only meaningful for parts */
   type: PropertyType;
 }
@@ -25,7 +24,6 @@ export interface PopoverOptions {
   variant: string;
   /** variants already used, by name key, for autocomplete */
   variants: Record<string, string[]>;
-  container: boolean;
   /** type preselected for a part */
   partType: PropertyType;
   /** ancestors of the element, innermost first; the user can pick another level */
@@ -35,11 +33,19 @@ export interface PopoverOptions {
   similarCount: number;
   onCrumb: (index: number) => void;
   onSimilarHover: (on: boolean) => void;
+  /** components: save without labelling parts */
   onSave: (result: PopoverResult) => void;
+  /** components: save and go on to the parts; parts: save the label (if named) and go to the next part */
+  onNext: (result: PopoverResult) => void;
+  /** parts: back to the previous part, or stop */
+  onBack?: (result: PopoverResult) => void;
+  onDone?: (result: PopoverResult) => void;
   onDelete?: () => void;
-  /** edit mode: start labelling the parts of this component */
-  onParts?: () => void;
   onCancel: () => void;
+  /** parts: where we are in the walk-through, and what is in the element */
+  step?: string;
+  detail?: string;
+  nextLabel?: string;
 }
 
 const MARGIN = 8;
@@ -47,6 +53,8 @@ const MARGIN = 8;
 export class Popover {
   private root: HTMLElement | null = null;
   private options: PopoverOptions | null = null;
+  /** the field that last had the cursor, to give it back after the overlay was hidden */
+  private lastFocused: HTMLElement | null = null;
 
   constructor(private parent: ShadowRoot) {}
 
@@ -66,12 +74,25 @@ export class Popover {
     const root = holder.firstElementChild as HTMLElement;
     this.root = root;
     this.parent.appendChild(root);
+    this.lastFocused = null;
+    root.addEventListener('focusin', (event) => {
+      this.lastFocused = event.target as HTMLElement;
+    });
     this.fill();
     this.place();
 
     const input = this.input();
     input.focus();
     input.select();
+  }
+
+  /**
+   * Hiding the overlay for a screenshot takes the cursor out of the popover.
+   * Call after showing it again.
+   */
+  refocus() {
+    if (!this.root) return;
+    (this.lastFocused ?? this.input()).focus();
   }
 
   /** Re-render after the picked level or the similar count changed. */
@@ -104,14 +125,12 @@ export class Popover {
 
   private fill() {
     const o = this.options!;
-    const isPart = o.mode === 'part' || o.mode === 'part-edit';
-    const titles = {
-      new: 'Name this component',
-      edit: 'Edit component',
-      part: 'Label this part',
-      'part-edit': 'Edit part',
-    };
-    this.$('.pop-title').textContent = titles[o.mode];
+    const isPart = o.mode === 'part';
+    const titles = { new: 'Name this component', edit: 'Edit component', part: 'Label this part' };
+    this.$('.pop-title').textContent = o.step ? `${titles[o.mode]} (${o.step})` : titles[o.mode];
+    const detail = this.$('.pop-detail');
+    detail.textContent = o.detail ?? '';
+    detail.hidden = !o.detail;
     this.input().placeholder = isPart
       ? 'Property name, e.g. Image, Title'
       : 'Component name, e.g. Product Card';
@@ -147,17 +166,12 @@ export class Popover {
     variant.onkeydown = (event) => this.onKey(event);
     variant.onkeyup = (event) => event.stopPropagation();
     this.renderVariants();
-    this.$<HTMLInputElement>(
-      `input[name="kind"][value="${o.container ? 'container' : 'single'}"]`,
-    ).checked = true;
     this.$<HTMLSelectElement>('select.ptype').value = o.partType;
 
-    // Enter and Esc work from every field, not just the text inputs
-    const fields = this.root!.querySelectorAll<HTMLElement>('input[name="kind"], select.ptype');
-    for (const field of fields) {
-      field.onkeydown = (event) => this.onKey(event);
-      field.onkeyup = (event) => event.stopPropagation();
-    }
+    // Enter and Esc work from the type dropdown too, not just the text inputs
+    const select = this.$<HTMLSelectElement>('select.ptype');
+    select.onkeydown = (event) => this.onKey(event);
+    select.onkeyup = (event) => event.stopPropagation();
 
     const similar = this.$<HTMLLabelElement>('label.similar');
     similar.hidden = o.similarCount < 1;
@@ -169,16 +183,26 @@ export class Popover {
     const remove = this.$<HTMLButtonElement>('button.delete');
     remove.hidden = !o.onDelete;
     remove.onclick = () => o.onDelete?.();
-    const parts = this.$<HTMLButtonElement>('button.parts');
-    parts.hidden = !o.onParts;
-    parts.onclick = () => o.onParts?.();
-    this.$<HTMLButtonElement>('button.cancel').onclick = () => o.onCancel();
-    this.$<HTMLButtonElement>('button.save').onclick = () => this.save();
+    const button = (name: string) => this.$<HTMLButtonElement>(`button.${name}`);
+    button('cancel').hidden = isPart;
+    button('save').hidden = isPart;
+    button('back').hidden = !o.onBack;
+    button('done').hidden = !o.onDone;
+    button('cancel').onclick = () => o.onCancel();
+    button('save').onclick = () => this.submit(o.onSave);
+    button('back').onclick = () => this.submit(o.onBack);
+    button('done').onclick = () => this.submit(o.onDone);
+    button('next').onclick = () => this.submit(o.onNext);
+    button('next').textContent =
+      o.nextLabel ?? (isPart ? 'Next \u2192' : 'Next: label parts \u2192');
+    this.$('.pop-hint').textContent = isPart
+      ? 'Enter: next part (leave the name empty to skip), Esc: stop'
+      : 'Enter: save and label its parts, Esc: cancel';
   }
 
   private onKey(event: KeyboardEvent) {
     event.stopPropagation();
-    if (event.key === 'Enter') this.save();
+    if (event.key === 'Enter') this.submit(this.options!.onNext);
     else if (event.key === 'Escape') this.options!.onCancel();
   }
 
@@ -228,19 +252,19 @@ export class Popover {
     list.hidden = !matches.length;
   }
 
-  private save() {
+  /** Hand the typed values to a button's callback. A component needs a name; a skipped part does not. */
+  private submit(callback?: (result: PopoverResult) => void) {
     const name = this.input().value.trim();
-    if (!name) {
+    const isPart = this.options!.mode === 'part';
+    if (!name && !isPart) {
       this.input().focus();
       return;
     }
     const similar = this.$<HTMLInputElement>('label.similar input');
-    const kind = this.$<HTMLInputElement>('input[name="kind"]:checked');
-    this.options!.onSave({
+    callback?.({
       name,
       similar: !this.$('label.similar').hidden && similar.checked,
       variant: this.variantInput().value.trim(),
-      container: kind.value === 'container',
       type: this.$<HTMLSelectElement>('select.ptype').value as PropertyType,
     });
   }

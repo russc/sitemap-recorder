@@ -20,11 +20,7 @@ function setup() {
   const map = emptyMap(ORIGIN);
   const home = addPage(map, { url: url('/'), title: 'Home', name: 'Home' });
   if (!home.ok) throw new Error('setup failed');
-  const add = (
-    name: string,
-    css: string,
-    extra: { variant?: string; container?: boolean } = {},
-  ) => {
+  const add = (name: string, css: string, extra: { variant?: string } = {}) => {
     const r = addComponent(map, {
       pageId: home.page.id,
       name,
@@ -42,21 +38,19 @@ function setup() {
 const image = { name: 'Image', type: 'image' as const, path: [0, 0], tag: 'img' };
 const title = { name: 'Title', type: 'text' as const, path: [0, 1], tag: 'h3', text: 'Sneaker' };
 
-describe('variant and container', () => {
-  it('are stored on the component and trimmed', () => {
+describe('variant', () => {
+  it('is stored on the component and trimmed', () => {
     const { add } = setup();
-    const card = add('Card', 'main > app-card', { variant: '  Horizontal ', container: false });
+    const card = add('Card', 'main > app-card', { variant: '  Horizontal ' });
     expect(card.variant).toBe('Horizontal');
-    expect(card.container).toBeUndefined();
-    expect(add('Grid', 'main > .grid', { container: true }).container).toBe(true);
   });
 
-  it('picking the same element again updates variant and flag', () => {
+  it('picking the same element again updates the variant', () => {
     const { add } = setup();
     const first = add('Card', 'main > app-card', { variant: 'Vertical' });
-    const second = add('Card', 'main > app-card', { variant: 'Horizontal', container: true });
+    const second = add('Card', 'main > app-card', { variant: 'Horizontal' });
     expect(second.id).toBe(first.id);
-    expect(second).toMatchObject({ variant: 'Horizontal', container: true });
+    expect(second).toMatchObject({ variant: 'Horizontal' });
   });
 
   it('setVariant clears a blank variant', () => {
@@ -142,10 +136,9 @@ describe('learning keeps the variant', () => {
 });
 
 describe('export and import', () => {
-  it('writes variant, container and properties and reads them back', () => {
+  it('writes variant and properties and reads them back', () => {
     const { map, add } = setup();
     const card = add('Card', 'main > app-card', { variant: 'Horizontal' });
-    add('Grid', 'main > .grid', { container: true });
     addProperty(map, card.id, image);
 
     const json = buildExportJson(map, []);
@@ -159,6 +152,5 @@ describe('export and import', () => {
       variant: 'Horizontal',
       properties: [{ name: 'Image', type: 'image', path: [0, 0] }],
     });
-    expect(back.find((c) => c.name === 'Grid')?.container).toBe(true);
   });
 });

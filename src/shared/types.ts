@@ -94,9 +94,7 @@ export interface ComponentInstance {
   name: string;
   /** free-text variant of the component, for example "Horizontal" */
   variant?: string;
-  /** holds other components (true) or is a single component with properties (default) */
-  container?: boolean;
-  /** labelled parts of a single component */
+  /** labelled parts of the component */
   properties?: ComponentProperty[];
   tag: string;
   /** selectors to find the element again; the `css` one is the identity */

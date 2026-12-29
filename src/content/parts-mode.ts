@@ -1,6 +1,8 @@
 /**
- * "Label parts" mode: after a single component is named, click the elements
- * inside it and name each one as a property (image, icon, text...).
+ * "Label parts" mode: after a component is named, walk through the elements
+ * inside it one at a time and name each one as a property (image, icon, text...).
+ * Next saves the name (an empty name skips the element) and moves on; clicking an
+ * element on the page jumps straight to it.
  *
  * Driven by SelectMode, which forwards pointer, key and draw calls while this
  * mode is active.
@@ -36,6 +38,9 @@ interface Session {
   componentId: string;
   root: Element;
   candidates: Element[];
+  /** the elements to walk through, fixed when the walk starts, and the one being shown */
+  steps: Element[];
+  index: number;
   /** components created together with this one (the "similar elements" option) */
   siblings: Target[];
   /** set at the end when there are look-alikes to offer the labels to */
@@ -65,12 +70,17 @@ export class PartsMode {
       componentId,
       root,
       candidates: findParts(root),
+      steps: findParts(root),
+      index: 0,
       siblings,
       offer: null,
       editing: null,
     };
-    this.host.flash('Click an element inside the component to label it.');
-    this.host.redraw();
+    if (!this.session.steps.length) {
+      this.host.flash('There is nothing inside this component to label.');
+      return this.exit();
+    }
+    this.goTo(0);
   }
 
   /** Start for an existing component; waits until the page has found it. */
@@ -165,7 +175,7 @@ export class PartsMode {
     }
     const el = this.pick(path);
     if (!el) {
-      this.host.flash('Click an element inside the component. Enter when you are done.');
+      this.host.flash('Click an element inside the component, or press Enter to finish.');
       return;
     }
     this.openPart(el);
@@ -173,10 +183,25 @@ export class PartsMode {
 
   // ---------------------------------------------------------------- naming a part
 
+  /** Show the part at `index`; past the last one the walk is over. */
+  private goTo(index: number) {
+    const session = this.session;
+    if (!session) return;
+    if (index >= session.steps.length) return this.finish();
+    this.openPart(session.steps[Math.max(0, index)]);
+  }
+
   private openPart(el: Element) {
     const session = this.session!;
     const path = relativePath(session.root, el);
     if (!path) return;
+
+    // an element picked by hand that is not on the list is added to the end of it
+    let index = session.steps.indexOf(el);
+    if (index < 0) index = session.steps.push(el) - 1;
+    session.index = index;
+    const last = index === session.steps.length - 1;
+
     const sync = this.host.sync();
     const existing = this.properties().find(
       (p) => p.path.length === path.length && p.path.every((n, i) => n === path[i]),
@@ -184,23 +209,33 @@ export class PartsMode {
     session.editing = { el, path };
     this.hovered = null;
 
+    // every button saves the typed name first (an empty name leaves the part unlabelled)
+    const then =
+      (move: () => void) => (result: { name: string; type: ComponentProperty['type'] }) =>
+        void this.commit(el, path, result, move);
+
     const box = boxOf(el);
     this.host.overlay.popover.open({
-      mode: existing ? 'part-edit' : 'part',
+      mode: 'part',
       anchor: { x: box.left, y: box.top, w: box.width, h: box.height },
       name: existing?.name ?? '',
       names: sync?.propertyNames ?? [],
       variant: '',
       variants: {},
-      container: false,
       partType: existing?.type ?? propertyTypeFor(el),
       crumbs: [],
       activeCrumb: 0,
       similarCount: 0,
+      step: `${index + 1} of ${session.steps.length}`,
+      detail: `<${el.localName}> ${textOfElement(el).slice(0, 40)}`.trim(),
+      nextLabel: last ? 'Finish' : 'Next \u2192',
       onCrumb: () => undefined,
       onSimilarHover: () => undefined,
-      onSave: ({ name, type }) => void this.saveProperty(el, path, name, type),
-      onDelete: existing ? () => void this.deleteProperty(existing.id) : undefined,
+      onSave: then(() => this.goTo(index + 1)),
+      onNext: then(() => this.goTo(index + 1)),
+      onBack: index > 0 ? then(() => this.goTo(index - 1)) : undefined,
+      onDone: then(() => this.finish()),
+      onDelete: existing ? () => void this.deleteProperty(existing.id, index) : undefined,
       onCancel: () => this.closePart(),
     });
     this.host.redraw();
@@ -212,29 +247,39 @@ export class PartsMode {
     this.host.redraw();
   }
 
-  private async saveProperty(
+  /** Save the typed name (if any), then move on. A refused name keeps the popover open. */
+  private async commit(
     el: Element,
     path: number[],
-    name: string,
-    type: ComponentProperty['type'],
+    result: { name: string; type: ComponentProperty['type'] },
+    move: () => void,
   ) {
     const session = this.session;
     if (!session) return;
-    const reply = await this.host.send({
-      type: 'property:add',
-      componentId: session.componentId,
-      property: { name, type, path, tag: el.localName, text: textOfElement(el) || undefined },
-    });
-    if (reply?.error) {
-      this.host.flash(reply.error); // keep the popover open so the name can be fixed
-      return;
+    if (result.name) {
+      const reply = await this.host.send({
+        type: 'property:add',
+        componentId: session.componentId,
+        property: {
+          name: result.name,
+          type: result.type,
+          path,
+          tag: el.localName,
+          text: textOfElement(el) || undefined,
+        },
+      });
+      if (reply?.error) {
+        this.host.flash(reply.error);
+        return;
+      }
+      this.host.applyReply(reply);
+      this.host.flash(`Labelled "${result.name}"`);
     }
     this.closePart();
-    this.host.applyReply(reply);
-    this.host.flash(`Labelled "${name}"`);
+    move();
   }
 
-  private async deleteProperty(propertyId: string) {
+  private async deleteProperty(propertyId: string, index: number) {
     const session = this.session;
     if (!session) return;
     const reply = await this.host.send({
@@ -242,9 +287,10 @@ export class PartsMode {
       componentId: session.componentId,
       propertyId,
     });
-    this.closePart();
     this.host.applyReply(reply);
     this.host.flash('Label removed');
+    this.closePart();
+    this.goTo(index + 1);
   }
 
   // ---------------------------------------------------------------- finishing
@@ -293,7 +339,7 @@ export class PartsMode {
     for (const [id, el] of found) {
       if (id === view.id) continue;
       const other = sync?.components.find((c) => c.id === id);
-      if (!other || other.container || other.properties?.length) continue;
+      if (!other || other.properties?.length) continue;
       if (nameKey(other.name) !== nameKey(view.name)) continue;
       if ((other.variant ?? '') !== (view.variant ?? '')) continue;
       const fits = properties.every((p) => resolveRelative(el, p.path)?.localName === p.tag);
@@ -335,7 +381,8 @@ export class PartsMode {
     }
     for (const { property, el } of labelled)
       add(el, 'labeled', `${property.name} (${property.type})`);
-    if (session.editing) add(session.editing.el, 'hover', 'Selected');
+    if (session.editing)
+      add(session.editing.el, 'hover', `${session.index + 1}/${session.steps.length}`);
     else if (this.hovered) add(this.hovered, 'hover', propertyTypeFor(this.hovered));
     for (const target of session.offer ?? []) add(target.el, 'similar');
     return boxes;
@@ -359,7 +406,7 @@ export class PartsMode {
     return (
       `<b>Labeling parts of ${escape(title)}</b><br>` +
       `${this.properties().length} labelled<br>` +
-      '<span class="muted">Click an element inside it &middot; Enter or Esc when done</span>'
+      '<span class="muted">Click an element inside it to label it &middot; Enter or Esc when done</span>'
     );
   }
 }

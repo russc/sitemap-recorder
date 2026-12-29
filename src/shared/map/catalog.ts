@@ -7,7 +7,6 @@ export interface CatalogInstance {
   componentId: string;
   name: string;
   variant?: string;
-  container?: boolean;
   pageId: string;
   pageName: string;
   /** names of the pages from the top down, for context */
@@ -60,7 +59,6 @@ export function buildCatalog(map: SiteMap, designSystem: DesignSystemComponent[]
       componentId: component.id,
       name: component.name,
       variant: component.variant,
-      container: component.container,
       pageId: component.pageId,
       pageName: page?.name ?? component.pageId,
       pagePath: pathTo(map, component.pageId).map((p) => p.name),
