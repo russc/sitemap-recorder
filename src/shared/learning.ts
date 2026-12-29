@@ -21,6 +21,8 @@ export interface Suggestion {
   name: string;
   score: number;
   confidence: Confidence;
+  /** the variant that was used with this name for the closest example */
+  variant?: string;
   /** other names that were also used for similar elements, most frequent first */
   alternatives: string[];
 }
@@ -34,11 +36,13 @@ function upsert(
   name: string,
   now: number,
   change: (example: LearnedExample) => void,
+  variant?: string,
 ): LearnedExample[] {
   const id = exampleId(signature, name);
   const existing = learned.find((e) => e.id === id);
   if (existing) {
     const next = { ...existing, name, lastSeen: now };
+    if (variant !== undefined) next.variant = variant || undefined;
     change(next);
     return learned.map((e) => (e.id === id ? next : e));
   }
@@ -50,6 +54,7 @@ function upsert(
     rejected: 0,
     lastSeen: now,
   };
+  if (variant) created.variant = variant;
   change(created);
   return [...learned, created];
 }
@@ -60,10 +65,18 @@ export function recordAccepted(
   signature: Signature,
   name: string,
   now = Date.now(),
+  variant?: string,
 ): LearnedExample[] {
-  return upsert(learned, signature, name, now, (e) => {
-    e.accepted += 1;
-  });
+  return upsert(
+    learned,
+    signature,
+    name,
+    now,
+    (e) => {
+      e.accepted += 1;
+    },
+    variant,
+  );
 }
 
 /** You rejected `name` as a suggestion for an element with this signature. */
@@ -89,10 +102,17 @@ export function renameExamples(
   }
   let result = learned.filter((e) => nameKey(e.name) !== nameKey(from));
   for (const e of learned.filter((x) => nameKey(x.name) === nameKey(from))) {
-    result = upsert(result, e.signature, to, e.lastSeen, (target) => {
-      target.accepted += e.accepted;
-      target.rejected += e.rejected;
-    });
+    result = upsert(
+      result,
+      e.signature,
+      to,
+      e.lastSeen,
+      (target) => {
+        target.accepted += e.accepted;
+        target.rejected += e.rejected;
+      },
+      e.variant,
+    );
   }
   return result;
 }
@@ -104,10 +124,17 @@ export const deleteExample = (learned: LearnedExample[], id: string) =>
 export function mergeExamples(a: LearnedExample[], b: LearnedExample[]): LearnedExample[] {
   let result = a;
   for (const e of b) {
-    result = upsert(result, e.signature, e.name, e.lastSeen, (target) => {
-      target.accepted += e.accepted;
-      target.rejected += e.rejected;
-    });
+    result = upsert(
+      result,
+      e.signature,
+      e.name,
+      e.lastSeen,
+      (target) => {
+        target.accepted += e.accepted;
+        target.rejected += e.rejected;
+      },
+      e.variant,
+    );
   }
   return result;
 }
@@ -121,7 +148,10 @@ const REJECT_SIMILARITY = 0.95;
  * keep rejecting for a look-alike is not suggested again.
  */
 export function suggest(learned: LearnedExample[], signature: Signature): Suggestion | null {
-  const byName = new Map<string, { name: string; score: number; accepted: number }>();
+  const byName = new Map<
+    string,
+    { name: string; variant?: string; score: number; accepted: number }
+  >();
 
   for (const e of learned) {
     if (e.accepted <= 0) continue;
@@ -130,7 +160,7 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
     const key = nameKey(e.name);
     const current = byName.get(key);
     if (!current || score > current.score) {
-      byName.set(key, { name: e.name, score, accepted: e.accepted });
+      byName.set(key, { name: e.name, variant: e.variant, score, accepted: e.accepted });
     } else if (score === current.score) {
       current.accepted += e.accepted;
     }
@@ -155,6 +185,7 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
   if (!confidence) return null;
   return {
     name: best.name,
+    variant: best.variant,
     score: best.score,
     confidence,
     alternatives: ranked.slice(1).map((c) => c.name),
@@ -171,12 +202,13 @@ export function moveExample(
   from: string,
   to: string,
   now = Date.now(),
+  variant?: string,
 ): LearnedExample[] {
   const id = exampleId(signature, from);
   const updated = learned
     .map((e) => (e.id === id ? { ...e, accepted: Math.max(0, e.accepted - 1) } : e))
     .filter((e) => e.accepted > 0 || e.rejected > 0);
-  return recordAccepted(updated, signature, to, now);
+  return recordAccepted(updated, signature, to, now, variant);
 }
 
 /** Two copies of the same example (for example site and shared) count once: the larger one wins. */

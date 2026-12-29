@@ -56,6 +56,35 @@ export interface PageNode {
 
 // ---------------------------------------------------------------- components
 
+export type PropertyType = 'image' | 'icon' | 'text' | 'button' | 'link' | 'input' | 'other';
+
+export const PROPERTY_TYPES: PropertyType[] = [
+  'image',
+  'icon',
+  'text',
+  'button',
+  'link',
+  'input',
+  'other',
+];
+
+/** An element inside a component that you labelled, for example the "image" of a card. */
+export interface ComponentProperty {
+  id: string;
+  /** free-text name, unique within the component */
+  name: string;
+  type: PropertyType;
+  /**
+   * Where the element is, relative to the component's own element: child indexes
+   * through the composed tree (shadow roots included). Because it is not tied to
+   * one page's markup, it can be applied to look-alike components.
+   */
+  path: number[];
+  tag: string;
+  /** short text found inside, for recognising it */
+  text?: string;
+}
+
 export interface ComponentInstance {
   id: string;
   pageId: string;
@@ -63,6 +92,12 @@ export interface ComponentInstance {
   parentId?: string;
   /** free-text name chosen by you */
   name: string;
+  /** free-text variant of the component, for example "Horizontal" */
+  variant?: string;
+  /** holds other components (true) or is a single component with properties (default) */
+  container?: boolean;
+  /** labelled parts of a single component */
+  properties?: ComponentProperty[];
   tag: string;
   /** selectors to find the element again; the `css` one is the identity */
   selectors: Selector[];
@@ -96,6 +131,8 @@ export interface LearnedExample {
   id: string;
   signature: Signature;
   name: string;
+  /** the variant that went with this name, offered again when it is suggested */
+  variant?: string;
   /** times you confirmed (or accepted a suggestion for) this signature with this name */
   accepted: number;
   /** times you rejected this name as a suggestion for this signature */

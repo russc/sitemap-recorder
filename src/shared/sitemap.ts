@@ -4,3 +4,4 @@ export * from './map/pages';
 export * from './map/components';
 export * from './map/mappings';
 export * from './map/catalog';
+export * from './map/properties';

@@ -54,7 +54,10 @@ export function buildExportJson(
   const componentJson = (node: ComponentTreeNode): unknown => ({
     id: node.component.id,
     name: node.component.name,
+    variant: node.component.variant,
+    container: node.component.container ?? false,
     tag: node.component.tag,
+    properties: node.component.properties,
     selectors: node.component.selectors,
     designSystem: dsRef(designSystemIdOf(map, node.component)),
     screenshot: files[node.component.id],
@@ -89,6 +92,7 @@ export function buildExportJson(
     notes: [
       "Selectors of type css/id/testid/href may contain ' >>> ' between shadow-DOM boundaries; Playwright's css engine pierces open shadow roots, so replace ' >>> ' with a space.",
       "Selectors of type text use Playwright's :has-text() syntax.",
+      "A component's `properties` are its labelled parts. `path` lists child indexes from the component's own element, e.g. [0, 2] is the third child of the first child. For an element with a shadow root, the shadow root's children come first, followed by its light-DOM children.",
       '`tree` is the page hierarchy as you arranged it; each page lists its components and each component its children.',
       'Pages with requiresAuth need a logged-in session. Overlays are opened from their parent page.',
     ],
@@ -112,6 +116,7 @@ export function buildExportJson(
       instances: group.instances.map((i) => ({
         componentId: i.componentId,
         name: i.name,
+        variant: i.variant,
         pageId: i.pageId,
         screenshot: files[i.componentId],
       })),

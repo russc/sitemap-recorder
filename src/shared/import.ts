@@ -4,14 +4,18 @@
  * imported because the files are not part of the JSON.
  */
 import { isV1Map, migrateV1 } from './migrate';
+import { hash } from './hash';
 import { componentIdFor, emptyMap } from './map/basics';
 import { unionExamples } from './learning';
 import {
   ComponentInstance,
+  ComponentProperty,
   DEFAULT_RULES,
   DesignSystemComponent,
   LearnedExample,
   PageNode,
+  PROPERTY_TYPES,
+  PropertyType,
   Rules,
   SCHEMA_VERSION,
   SiteMap,
@@ -58,6 +62,25 @@ function cleanPage(v: Loose, now: number): PageNode | null {
   };
 }
 
+function cleanProperties(v: unknown): ComponentProperty[] | undefined {
+  const list: ComponentProperty[] = [];
+  for (const item of asList<Loose>(v)) {
+    if (!isObject(item) || !str(item.name).trim() || !Array.isArray(item.path)) continue;
+    const type = PROPERTY_TYPES.includes(item.type as PropertyType)
+      ? (item.type as PropertyType)
+      : 'other';
+    list.push({
+      id: str(item.id) || 'pr' + hash(str(item.name) + item.path.join('.')),
+      name: str(item.name).trim(),
+      type,
+      path: item.path.filter((n): n is number => Number.isInteger(n) && n >= 0),
+      tag: str(item.tag),
+      text: str(item.text) || undefined,
+    });
+  }
+  return list.length ? list : undefined;
+}
+
 function cleanComponent(v: Loose, now: number): ComponentInstance | null {
   const pageId = str(v.pageId);
   const name = str(v.name).trim();
@@ -71,6 +94,9 @@ function cleanComponent(v: Loose, now: number): ComponentInstance | null {
     pageId,
     parentId: str(v.parentId) || undefined,
     name,
+    variant: str(v.variant).trim() || undefined,
+    container: v.container ? true : undefined,
+    properties: cleanProperties(v.properties),
     tag: str(v.tag),
     selectors,
     signature: v.signature as unknown as ComponentInstance['signature'],

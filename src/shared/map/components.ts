@@ -7,6 +7,8 @@ import type { Result } from './pages';
 export interface AddComponentInput {
   pageId: string;
   name: string;
+  variant?: string;
+  container?: boolean;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -48,6 +50,8 @@ export function addComponent(
   if (existing) {
     const previousName = existing.name;
     existing.name = name;
+    if (input.variant !== undefined) existing.variant = cleanVariant(input.variant);
+    if (input.container !== undefined) existing.container = input.container || undefined;
     existing.selectors = input.selectors;
     existing.signature = input.signature;
     existing.tag = input.tag;
@@ -63,6 +67,8 @@ export function addComponent(
     id,
     pageId: input.pageId,
     name,
+    variant: cleanVariant(input.variant),
+    container: input.container || undefined,
     tag: input.tag,
     selectors: input.selectors,
     signature: input.signature,
@@ -76,6 +82,9 @@ export function addComponent(
   map.updatedAt = now;
   return { ok: true, component, created: true };
 }
+
+/** Variants are free text; blank means "no variant". */
+export const cleanVariant = (variant?: string): string | undefined => variant?.trim() || undefined;
 
 export const componentsOfPage = (map: SiteMap, pageId: string) =>
   Object.values(map.components)
@@ -123,13 +132,31 @@ export function patchComponent(
   map: SiteMap,
   id: string,
   patch: Partial<
-    Pick<ComponentInstance, 'stale' | 'shot' | 'clipped' | 'rect' | 'designSystemId' | 'text'>
+    Pick<
+      ComponentInstance,
+      'stale' | 'shot' | 'clipped' | 'rect' | 'designSystemId' | 'text' | 'container'
+    >
   >,
   now = Date.now(),
 ): ComponentInstance | undefined {
   const component = map.components[id];
   if (!component) return undefined;
   Object.assign(component, patch);
+  component.updatedAt = now;
+  map.updatedAt = now;
+  return component;
+}
+
+/** Sets or clears the variant of one component. */
+export function setVariant(
+  map: SiteMap,
+  id: string,
+  variant: string | undefined,
+  now = Date.now(),
+): ComponentInstance | undefined {
+  const component = map.components[id];
+  if (!component) return undefined;
+  component.variant = cleanVariant(variant);
   component.updatedAt = now;
   map.updatedAt = now;
   return component;
@@ -218,6 +245,8 @@ export interface NameSummary {
   count: number;
   pages: number;
   componentIds: string[];
+  /** the distinct variants used with this name */
+  variants: string[];
   /** screenshot id of the first instance that has one */
   shot?: string;
 }
@@ -229,9 +258,19 @@ export function nameSummaries(map: SiteMap): NameSummary[] {
     const key = nameKey(component.name);
     const entry =
       byKey.get(key) ??
-      ({ name: component.name, key, count: 0, pages: 0, componentIds: [] } as NameSummary);
+      ({
+        name: component.name,
+        key,
+        count: 0,
+        pages: 0,
+        componentIds: [],
+        variants: [],
+      } as NameSummary);
     entry.count++;
     entry.componentIds.push(component.id);
+    if (component.variant && !entry.variants.includes(component.variant)) {
+      entry.variants.push(component.variant);
+    }
     if (!entry.shot && component.shot) entry.shot = component.shot;
     byKey.set(key, entry);
   }
