@@ -7,6 +7,9 @@ import { HEATMAP_HOST_ID } from './dom';
 import css from './overlay.css';
 import { Popover } from './popover';
 
+/** labelled parts narrower than this get their label beside them instead of on top of them */
+const NARROW_LABELED = 110;
+
 export type BoxKind =
   | 'candidate'
   | 'hover'
@@ -90,7 +93,8 @@ export class Overlay {
         div.style.display = 'none';
         return;
       }
-      div.className = `box ${box.kind}`;
+      const narrow = box.kind === 'labeled' && box.w < NARROW_LABELED;
+      div.className = `box ${box.kind}${narrow ? ' narrow' : ''}`;
       div.style.cssText = `display:block;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;`;
       const badge = div.firstElementChild as HTMLElement;
       badge.textContent = box.label ?? '';

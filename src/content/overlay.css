@@ -101,7 +101,28 @@
   background: rgba(124, 58, 237, 0.14);
 }
 .box.labeled .badge {
+  /* inside the box, top right: never covers the component's own label or its neighbours */
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 5px;
+  border-radius: 0 0 0 4px;
+  font-size: 10px;
+  line-height: 14px;
+  opacity: 0.92;
   background: #7c3aed;
+}
+
+.box.labeled.narrow .badge {
+  top: -2px;
+  right: auto;
+  left: 100%;
+  max-width: 220px;
+  margin-left: 2px;
+  border-radius: 0 4px 4px 0;
 }
 
 /* hovered from the side panel */
