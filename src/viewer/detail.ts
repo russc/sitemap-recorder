@@ -1,6 +1,6 @@
 /** The right-hand panel: site overview, or details of the selected page, overlay or component. */
 import { ComponentTreeNode, componentTree, pathTo, childPages } from '../shared/sitemap';
-import type { ComponentInstance, PageNode } from '../shared/types';
+import type { ComponentInstance, ComponentProperty, PageNode } from '../shared/types';
 import { catalog, data, designSystem, designSystemNameOf, labelFor, map, ui } from './state';
 import { esc, truncate } from './util';
 
@@ -109,6 +109,27 @@ function selectorRow(selector: ComponentInstance['selectors'][number]): string {
   return `<tr><td>${esc(selector.type)}</td><td><code>${esc(selector.value)}</code></td></tr>`;
 }
 
+function propertyRow(property: ComponentProperty): string {
+  const text = property.text ? truncate(property.text, 60) : '';
+  return `
+    <tr>
+      <td>${esc(property.name)}</td>
+      <td>${esc(property.type)}</td>
+      <td><code>&lt;${esc(property.tag)}&gt;</code> ${esc(text)}</td>
+    </tr>`;
+}
+
+function propertiesTable(component: ComponentInstance): string {
+  const properties = component.properties ?? [];
+  if (!properties.length) return '';
+  return `
+    <h4>Properties (${properties.length})</h4>
+    <table class="elements">
+      <thead><tr><th>Name</th><th>Type</th><th>Element</th></tr></thead>
+      <tbody>${properties.map(propertyRow).join('')}</tbody>
+    </table>`;
+}
+
 function componentDetail(component: ComponentInstance): string {
   const ds = designSystemNameOf(component.id);
   const parent = component.parentId ? link(component.parentId) : '';
@@ -117,17 +138,20 @@ function componentDetail(component: ComponentInstance): string {
     .map((c) => link(c.id));
 
   return `
-    <h2>${esc(component.name)}</h2>
+    <h2>${esc(component.name)}${component.variant ? ` <span class="muted">(${esc(component.variant)})</span>` : ''}</h2>
     <div class="muted">on ${link(component.pageId)}${parent ? ` inside ${parent}` : ''}</div>
     <div class="pill-row">
       <span class="pill">&lt;${esc(component.tag)}&gt;</span>
       ${ds ? `<span class="pill s-covered">${esc(ds)}</span>` : '<span class="pill">not mapped</span>'}
+      ${component.variant ? `<span class="pill">variant: ${esc(component.variant)}</span>` : ''}
+      ${component.container ? '<span class="pill">container</span>' : ''}
       ${component.stale ? '<span class="pill s-unseen">not found on the page</span>' : ''}
       ${component.clipped ? '<span class="pill">screenshot cut off</span>' : ''}
     </div>
     ${shotImage(component.id)}
     ${component.text ? `<h4>Text</h4><p>${esc(truncate(component.text, 160))}</p>` : ''}
 
+    ${propertiesTable(component)}
     ${children.length ? `<h4>Contains</h4><ul>${listItems(children)}</ul>` : ''}
 
     <h4>Selectors</h4>

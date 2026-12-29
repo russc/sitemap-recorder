@@ -34,7 +34,7 @@ function componentNode(
   return {
     id: component.id,
     kind: 'component',
-    label: component.name,
+    label: component.variant ? `${component.name} (${component.variant})` : component.name,
     sub: mapped ?? `<${component.tag}>`,
     children: node.children.map((child) => componentNode(map, designSystem, child)),
   };

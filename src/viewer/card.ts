@@ -76,7 +76,9 @@ function screenshotArea(node: TreeNode): string {
 function tagLine(node: TreeNode): string {
   const tags: string[] = [];
   if (node.kind === 'overlay') tags.push('OVERLAY');
-  if (node.kind === 'component') tags.push('COMPONENT');
+  if (node.kind === 'component') {
+    tags.push(map.components[node.id]?.container ? 'CONTAINER' : 'COMPONENT');
+  }
   if (map.pages[node.id]?.requiresAuth) tags.push('LOGIN');
   if (map.components[node.id]?.stale) tags.push('NOT FOUND');
   if (tags.length === 0) return '';

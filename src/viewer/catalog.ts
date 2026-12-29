@@ -18,6 +18,7 @@ function instanceCard(
       ${shot ? `<img src="${shot}" alt="">` : '<div class="noshot-tile">no screenshot</div>'}
       <figcaption>
         <b>${esc(truncate(instance.name, 28))}</b>
+        ${instance.variant ? `<span class="pill">${esc(truncate(instance.variant, 20))}</span>` : ''}
         <span class="muted">${esc(truncate(instance.pagePath.join(' / '), 36))}</span>
       </figcaption>
     </figure>`;
