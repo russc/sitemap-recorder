@@ -1,6 +1,6 @@
 /** Side panel entry point: wires events, then loads the first state. */
 import { MAP_CHANGED } from '../shared/messages';
-import { onChange, onClick } from './actions';
+import { onChange, onClick, onDragEnd, onDragOver, onDragStart, onDrop, onHover, onHoverEnd } from './actions';
 import './render';
 import { clearRefreshPending, refresh, refreshPending, scheduleRefresh, store } from './store';
 
@@ -9,6 +9,14 @@ const refreshSoon = () => scheduleRefresh(app);
 
 app.addEventListener('click', (event) => void onClick(event));
 app.addEventListener('change', (event) => void onChange(event));
+
+// dragging pages in the Structure tab, and outlining elements on the page when hovering rows
+app.addEventListener('dragstart', onDragStart);
+app.addEventListener('dragover', onDragOver);
+app.addEventListener('dragend', onDragEnd);
+app.addEventListener('drop', (event) => void onDrop(event));
+app.addEventListener('mouseover', onHover);
+app.addEventListener('mouseleave', onHoverEnd);
 
 // remember which <details> sections are expanded (the toggle event does not bubble, so capture it)
 app.addEventListener(

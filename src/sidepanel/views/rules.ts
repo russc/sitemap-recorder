@@ -30,7 +30,7 @@ export function rulesView({ map }: ViewContext): string {
 
       <div class="btns"><button class="primary" data-act="rules-apply">Apply to whole map</button></div>
       <div class="muted">
-        Merges duplicate nodes retroactively. utm / fbclid / gclid params and plain #anchors are always
+        Merges duplicate pages retroactively. utm / fbclid / gclid params and plain #anchors are always
         ignored; #/hash-routes are kept.
       </div>
     </details>`;

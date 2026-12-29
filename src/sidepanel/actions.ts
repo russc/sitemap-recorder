@@ -1,10 +1,13 @@
-/** Click and change handlers for the side panel (event delegation on #app). */
+/** Click, change, drag and hover handlers for the side panel (event delegation on #app). */
 import { parseImport } from '../shared/import';
+import type { PanelMsg } from '../shared/messages';
+import { childPages } from '../shared/sitemap';
 import type { Rules } from '../shared/types';
 import { buildExport, download, exportBaseName } from './export';
-import { call, refresh, render, store, toast } from './store';
+import { call, refresh, render, store, TabName, toast } from './store';
 
 const field = (selector: string) => document.querySelector<HTMLInputElement>(selector)!;
+const value = (selector: string) => field(selector).value;
 
 function readRulesForm(): Rules {
   const lines = (text: string, separator: string | RegExp) =>
@@ -14,10 +17,10 @@ function readRulesForm(): Rules {
       .filter(Boolean);
 
   return {
-    templates: lines(field('[data-rule="templates"]').value, '\n'),
+    templates: lines(value('[data-rule="templates"]'), '\n'),
     autoTemplate: field('[data-rule="autoTemplate"]').checked,
     ignoreQuery: field('[data-rule="ignoreQuery"]').checked,
-    ignoredParams: lines(field('[data-rule="ignoredParams"]').value, ','),
+    ignoredParams: lines(value('[data-rule="ignoredParams"]'), ','),
   };
 }
 
@@ -25,11 +28,11 @@ async function runExport(kind: 'export-all' | 'export-html' | 'export-json', tab
   store.busy = true;
   render();
   try {
-    const map = (await call({ type: 'panel:getState', tabId })).state?.map;
-    if (!map) return;
+    const state = (await call({ type: 'panel:getState', tabId })).state;
+    if (!state?.map) return;
 
-    const built = await buildExport(map);
-    const base = exportBaseName(map);
+    const built = await buildExport(state.map, state.designSystem);
+    const base = exportBaseName(state.map);
     if (kind === 'export-all') download(built.zip, `${base}.zip`, 'application/zip');
     else if (kind === 'export-html') download(built.html, `${base}.html`, 'text/html');
     else download(built.json, `${base}.json`, 'application/json');
@@ -41,80 +44,177 @@ async function runExport(kind: 'export-all' | 'export-html' | 'export-json', tab
   }
 }
 
+// ---------------------------------------------------------------- hierarchy moves
+
+/** Move a page; `index` counts the siblings without the page itself. */
+async function movePage(origin: string, id: string, parentId: string | null, index?: number) {
+  await call({ type: 'panel:movePage', origin, id, parentId, index });
+}
+
+async function nudgePage(origin: string, id: string, act: string) {
+  const map = store.state?.map;
+  const page = map?.pages[id];
+  if (!map || !page) return;
+
+  const siblings = childPages(map, page.parentId);
+  const index = siblings.findIndex((p) => p.id === id);
+
+  switch (act) {
+    case 'page-up':
+      return movePage(origin, id, page.parentId ?? null, index - 1);
+    case 'page-down':
+      return movePage(origin, id, page.parentId ?? null, index + 1);
+    case 'page-indent':
+      if (index > 0) return movePage(origin, id, siblings[index - 1].id);
+      return;
+    case 'page-outdent': {
+      const parent = page.parentId ? map.pages[page.parentId] : undefined;
+      if (!parent) return;
+      const uncles = childPages(map, parent.parentId);
+      const at = uncles.findIndex((p) => p.id === parent.id) + 1;
+      return movePage(origin, id, parent.parentId ?? null, at);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- clicks
+
 export async function onClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   const tab = store.state?.tab;
-  if (!button || !tab?.origin || !store.state) return;
+  if (!button || !tab || !store.state) return;
 
+  const act = button.dataset.act!;
+  const id = button.dataset.id ?? '';
   const origin = tab.origin;
-  const id = button.dataset.id!;
 
-  switch (button.dataset.act) {
-    case 'rec':
-      await call({ type: 'panel:setRecording', origin, on: !store.state.recording });
+  // things that do not need an http(s) origin or the service worker
+  if (act === 'tab') {
+    store.tab = button.dataset.tab as TabName;
+    render();
+    return;
+  }
+  if (act === 'select-page') {
+    store.selectedPage = id;
+    render();
+    return;
+  }
+  if (!origin) return;
+
+  switch (act) {
+    case 'select-toggle':
+      await call({ type: 'panel:setSelecting', tabId: tab.id, on: !store.state.selecting });
       break;
 
-    case 'rescan':
-      await call({ type: 'panel:rescan' });
-      break;
-
-    case 'el-patch': {
-      const key = button.dataset.patch as 'ignored' | 'manualCovered';
-      await call({ type: 'panel:patchElement', origin, elementId: id, patch: { [key]: true } });
+    case 'add-page': {
+      const overlay = field('[data-field="new-overlay"]').checked;
+      const parentId = value('[data-field="new-parent"]') || null;
+      await call({
+        type: 'panel:addPage',
+        tabId: tab.id,
+        name: value('[data-field="new-name"]'),
+        kind: overlay ? 'overlay' : 'page',
+        parentId,
+      });
       break;
     }
 
-    case 'open':
-      await chrome.tabs.update(tab.id, { url: button.dataset.url });
+    case 'add-overlay':
+      if (!store.state.page) return;
+      await call({
+        type: 'panel:addPage',
+        tabId: tab.id,
+        name: value('[data-field="overlay-name"]'),
+        kind: 'overlay',
+        parentId: store.state.page.id,
+      });
       break;
 
-    case 'select-node':
-      store.selectedNode = id;
-      render();
+    case 'accept':
+    case 'reject':
+      await call({ type: 'panel:suggestion', tabId: tab.id, action: act, ids: [id] });
+      break;
+
+    case 'accept-all':
+    case 'reject-all':
+      await call({
+        type: 'panel:suggestion',
+        tabId: tab.id,
+        action: act === 'accept-all' ? 'accept' : 'reject',
+        ids: store.state.suggestions.map((s) => s.id),
+      });
+      break;
+
+    case 'comp-shot':
+      await call({ type: 'panel:recaptureComponent', origin, id, tabId: tab.id });
+      break;
+
+    case 'comp-delete':
+      await call({ type: 'panel:deleteComponent', origin, id });
+      break;
+
+    case 'page-shot':
+      await call({ type: 'panel:recapturePage', origin, id, tabId: tab.id });
+      break;
+
+    case 'page-up':
+    case 'page-down':
+    case 'page-indent':
+    case 'page-outdent':
+      await nudgePage(origin, id, act);
+      break;
+
+    case 'page-open': {
+      const page = store.state.map?.pages[id];
+      if (page) await chrome.tabs.update(tab.id, { url: page.url });
       return;
+    }
 
-    case 'node-recapture':
-      await call({ type: 'panel:recapture', origin, nodeId: id });
+    case 'page-repoint':
+      await call({ type: 'panel:repointPage', origin, id, tabId: tab.id });
       break;
 
-    case 'node-root':
-      await call({ type: 'panel:setRoot', origin, nodeId: id });
+    case 'page-root':
+      await call({ type: 'panel:setRoot', origin, id });
       break;
 
-    case 'node-delete':
-      if (confirm('Delete this node, its elements and its links?')) {
-        await call({ type: 'panel:deleteNode', origin, nodeId: id });
-      }
-      break;
-
-    case 'node-merge': {
-      const target = field('[data-field="merge-target"]').value;
-      const question =
-        'Merge this page into the selected page? Future visits to its URL will map to the target.';
-      if (target && confirm(question)) {
-        await call({ type: 'panel:mergeNodes', origin, srcId: id, dstId: target });
-      }
+    case 'page-delete': {
+      const mode = button.dataset.mode as 'cascade' | 'promote';
+      const name = store.state.map?.pages[id]?.name ?? 'this page';
+      const what = mode === 'cascade' ? 'its children and components' : 'its components';
+      if (!confirm(`Delete "${name}" and ${what}?`)) return;
+      await call({ type: 'panel:deletePage', origin, id, mode });
       break;
     }
 
-    case 'int-delete':
-      await call({ type: 'panel:deleteInterrupt', origin, id });
+    case 'ds-clear':
+      await call({ type: 'panel:clearDesignSystem' });
+      break;
+
+    case 'learned-delete':
+      await call({ type: 'panel:deleteExample', origin, id });
+      break;
+
+    case 'learned-reset':
+      if (confirm('Forget everything learned on this site? Named components are kept.')) {
+        await call({ type: 'panel:resetLearned', origin });
+      }
       break;
 
     case 'rules-apply':
       store.rulesDirty = false;
       await call({ type: 'panel:setRules', origin, rules: readRulesForm() });
-      toast('Rules applied; duplicate nodes were merged.');
+      toast('Rules applied; duplicate pages were merged.');
       break;
 
     case 'export-all':
     case 'export-html':
     case 'export-json':
-      await runExport(button.dataset.act, tab.id);
+      await runExport(act, tab.id);
       return;
 
     case 'clear':
-      if (confirm(`Delete the entire recorded map and screenshots for ${origin}?`)) {
+      if (confirm(`Delete the whole map and all screenshots for ${origin}?`)) {
         await call({ type: 'panel:clear', origin });
       }
       break;
@@ -122,15 +222,22 @@ export async function onClick(event: MouseEvent) {
   void refresh();
 }
 
-async function importFile(origin: string, input: HTMLInputElement) {
+// ---------------------------------------------------------------- field changes
+
+async function importMapFile(origin: string, input: HTMLInputElement) {
   const file = input.files?.[0];
   if (!file) return;
-
   try {
-    const incoming = parseImport(JSON.parse(await file.text()));
-    const reply = await call({ type: 'panel:import', origin, map: incoming });
-    if (reply.ok) {
-      toast(`Imported ${Object.keys(incoming.nodes).length} nodes; only missing items were added.`);
+    const parsed = parseImport(JSON.parse(await file.text()), origin);
+    if (!parsed.ok) {
+      toast(parsed.error);
+    } else {
+      const reply = await call({ type: 'panel:import', origin, map: parsed.map });
+      // a file from an export carries its design-system list; use it when none is loaded yet
+      if (parsed.designSystem.length && !store.state?.designSystem.length) {
+        await call({ type: 'panel:importDesignSystem', text: JSON.stringify(parsed.designSystem) });
+      }
+      if (reply.ok) toast(`Imported ${reply.count} pages and components; only missing items were added.`);
     }
   } catch (error) {
     toast('Import failed: ' + String(error));
@@ -138,37 +245,156 @@ async function importFile(origin: string, input: HTMLInputElement) {
   input.value = '';
 }
 
+async function importDesignSystemFile(input: HTMLInputElement) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const reply = await call({ type: 'panel:importDesignSystem', text: await file.text() });
+  if (reply.ok) toast(`Loaded ${reply.count} design-system components.`);
+  input.value = '';
+}
+
 export async function onChange(event: Event) {
   const input = event.target as HTMLInputElement;
-  const origin = store.state?.tab?.origin;
-  if (!store.state) return;
+  const { state } = store;
+  const tab = state?.tab;
+  if (!state || !tab) return;
+  const origin = tab.origin;
+  const data = input.dataset;
+  const checked = input.checked;
 
-  // rules form: wait for the "Apply" button
-  if (input.dataset.rule) {
+  // the rules form waits for its "Apply" button
+  if (data.rule) {
     store.rulesDirty = true;
     return;
   }
 
-  if (input.dataset.setting) {
-    await call({ type: 'panel:setSettings', settings: { [input.dataset.setting]: input.checked } });
-    if (input.dataset.setting === 'forceOpenShadow') {
-      toast('Reload the pages you want to record for this to take effect.');
-    }
-  } else if (input.dataset.field === 'node-select') {
-    store.selectedNode = input.value;
-    render();
-    return;
-  } else if (input.dataset.node && origin && store.selectedNode) {
-    const key = input.dataset.node as 'name' | 'notes' | 'auth' | 'requiresAuth';
-    const value = input.type === 'checkbox' ? input.checked : input.value;
-    await call({
-      type: 'panel:patchNode',
+  let message: PanelMsg | null = null;
+
+  if (data.setting) {
+    message = { type: 'panel:setSettings', settings: { [data.setting]: checked } };
+    if (data.setting === 'forceOpenShadow') toast('Reload the pages you inspect for this to take effect.');
+  } else if (data.settingValue) {
+    message = { type: 'panel:setSettings', settings: { [data.settingValue]: input.value } };
+  } else if (data.filter) {
+    message = { type: 'panel:setSettings', settings: { filters: { [data.filter]: checked } as never } };
+  } else if (data.field === 'working') {
+    message = { type: 'panel:setWorking', tabId: tab.id, pageId: input.value };
+  } else if (data.field === 'ds-import') {
+    await importDesignSystemFile(input);
+  } else if (data.field === 'import' && origin) {
+    await importMapFile(origin, input);
+  } else if (origin) {
+    message = messageForOriginField(origin, input);
+  }
+
+  if (message) await call(message);
+  void refresh();
+}
+
+/** Fields that edit the map of the current site. */
+function messageForOriginField(origin: string, input: HTMLInputElement): PanelMsg | null {
+  const data = input.dataset;
+
+  if (data.compName) {
+    return { type: 'panel:renameComponent', origin, id: data.compName, name: input.value };
+  }
+  if (data.compParent !== undefined && data.compParent !== '') {
+    return { type: 'panel:setParent', origin, id: data.compParent, parentId: input.value || null };
+  }
+  if (data.renameName) {
+    return { type: 'panel:renameName', origin, from: data.renameName, to: input.value };
+  }
+  if (data.mapName) {
+    return {
+      type: 'panel:setMapping',
       origin,
-      nodeId: store.selectedNode,
-      patch: { [key]: value },
-    });
-  } else if (input.dataset.field === 'import' && origin) {
-    await importFile(origin, input);
+      name: data.mapName,
+      designSystemId: input.value || undefined,
+    };
+  }
+  if (data.override) {
+    return {
+      type: 'panel:setOverride',
+      origin,
+      id: data.override,
+      designSystemId: input.value || undefined,
+    };
+  }
+  if (data.page && store.selectedPage) {
+    const patch = data.page === 'requiresAuth' ? { requiresAuth: input.checked } : { [data.page]: input.value };
+    return { type: 'panel:updatePage', origin, id: store.selectedPage, patch };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- drag and drop (page hierarchy)
+
+let draggedId: string | null = null;
+
+const dropTarget = (event: Event) =>
+  (event.target as HTMLElement).closest<HTMLElement>('[data-drop-into], .drop-gap');
+
+export function onDragStart(event: DragEvent) {
+  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-drag]');
+  draggedId = row?.dataset.drag ?? null;
+  if (draggedId && event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedId);
+  }
+}
+
+export function onDragOver(event: DragEvent) {
+  const target = dropTarget(event);
+  if (!draggedId || !target) return;
+  event.preventDefault();
+  document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
+  target.classList.add('drop-hot');
+}
+
+export function onDragEnd() {
+  draggedId = null;
+  document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
+}
+
+export async function onDrop(event: DragEvent) {
+  const target = dropTarget(event);
+  const origin = store.state?.tab?.origin;
+  const map = store.state?.map;
+  const id = draggedId;
+  onDragEnd();
+  if (!target || !id || !origin || !map?.pages[id]) return;
+  event.preventDefault();
+
+  if (target.dataset.dropInto) {
+    await movePage(origin, id, target.dataset.dropInto);
+  } else {
+    const parentId = target.dataset.dropParent || null;
+    let index = Number(target.dataset.dropIndex);
+    const page = map.pages[id];
+    const siblings = childPages(map, parentId ?? undefined);
+    const from = siblings.findIndex((p) => p.id === page.id);
+    if (from !== -1 && from < index) index -= 1; // the page itself leaves the list first
+    await movePage(origin, id, parentId, index);
   }
   void refresh();
+}
+
+// ---------------------------------------------------------------- hover: outline the element on the page
+
+let highlighted: string | null = null;
+
+function highlight(id: string | null) {
+  const tab = store.state?.tab;
+  if (!tab || id === highlighted) return;
+  highlighted = id;
+  void call({ type: 'panel:highlight', tabId: tab.id, id });
+}
+
+export function onHover(event: MouseEvent) {
+  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-highlight]');
+  highlight(row?.dataset.highlight ?? null);
+}
+
+export function onHoverEnd() {
+  highlight(null);
 }

@@ -47,6 +47,24 @@ export function descendantIds(map: SiteMap, id: string): string[] {
   return out;
 }
 
+export interface FlatPage {
+  page: PageNode;
+  depth: number;
+}
+
+/** Every page in tree order (parents before children), with its depth. */
+export function flattenPages(map: SiteMap): FlatPage[] {
+  const out: FlatPage[] = [];
+  const visit = (parentId: string | undefined, depth: number) => {
+    for (const page of childPages(map, parentId)) {
+      out.push({ page, depth });
+      visit(page.id, depth + 1);
+    }
+  };
+  visit(undefined, 0);
+  return out;
+}
+
 /** Makes the `order` of the children of `parentId` 0..n-1 in their current order. */
 export function reindex(map: SiteMap, parentId: string | undefined) {
   childPages(map, parentId).forEach((page, index) => {
