@@ -2,7 +2,7 @@
 import { unionExamples } from '../shared/learning';
 import { ContentSync, MAP_CHANGED, ToContentMsg } from '../shared/messages';
 import { originOf } from '../shared/normalize';
-import { componentsOfPage, nameSummaries } from '../shared/sitemap';
+import { componentsOfPage } from '../shared/sitemap';
 import { TabState, getMap, persistMap, runtime, tabStates, workingPage } from './state';
 
 export async function sendToTab(tabId: number, msg: ToContentMsg) {
@@ -25,7 +25,6 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
   const map = await getMap(state.origin);
   const page = workingPage(map, state);
   const { inspectAny, minConfidence, filters } = runtime.settings;
-  const summaries = nameSummaries(map);
   return {
     selecting: state.selecting,
     settings: { inspectAny, minConfidence, filters },

@@ -202,7 +202,6 @@ export class PartsMode {
     session.index = index;
     const last = index === session.steps.length - 1;
 
-    const sync = this.host.sync();
     const existing = this.properties().find(
       (p) => p.path.length === path.length && p.path.every((n, i) => n === path[i]),
     );
@@ -221,13 +220,10 @@ export class PartsMode {
       name: existing?.name ?? '',
       variant: '',
       partType: existing?.type ?? propertyTypeFor(el),
-      crumbs: [],
-      activeCrumb: 0,
       similarCount: 0,
       step: `${index + 1} of ${session.steps.length}`,
       detail: `<${el.localName}> ${textOfElement(el).slice(0, 40)}`.trim(),
       nextLabel: last ? 'Finish' : 'Next \u2192',
-      onCrumb: () => undefined,
       onSimilarHover: () => undefined,
       onSave: then(() => this.goTo(index + 1)),
       onNext: then(() => this.goTo(index + 1)),

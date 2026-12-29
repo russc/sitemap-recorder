@@ -28,7 +28,7 @@ npm run build        # writes the extension to dist/
 
 1. **Add the page.** Open a page and, in the panel's **Page** tab, give it a name and choose where it belongs (its parent, or top level). For a modal, drawer or popover choose _overlay_ and its parent page. Opening a modal and pressing **Add overlay** does the same for the page you are on.
 2. **Select components.** Press **Select components** (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter` (this saves it and starts labelling its parts), or use **Save** to stop there.
-   - The chips at the top of the popover choose the level: the clicked element or any of its ancestors.
+   - To name a bigger element (for example the whole card rather than its title), turn on **Inspect any element** in the settings and click it.
    - "Also use this name for N similar elements" names every look-alike on the page in one go.
    - Components inside other components become children automatically (naming an element adopts the components that are already inside it).
    - **Variant** (optional free text, e.g. "Horizontal") tells apart versions of the same component.

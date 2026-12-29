@@ -21,12 +21,8 @@ export interface PopoverOptions {
   variant: string;
   /** type preselected for a part */
   partType: PropertyType;
-  /** ancestors of the element, innermost first; the user can pick another level */
-  crumbs: string[];
-  activeCrumb: number;
   /** how many look-alike elements would get the same name */
   similarCount: number;
-  onCrumb: (index: number) => void;
   onSimilarHover: (on: boolean) => void;
   /** components: save without labelling parts */
   onSave: (result: PopoverResult) => void;
@@ -92,16 +88,6 @@ export class Popover {
     (this.lastFocused ?? this.input()).focus();
   }
 
-  /** Re-render after the picked level or the similar count changed. */
-  update(patch: Partial<PopoverOptions>) {
-    if (!this.root || !this.options) return;
-    const name = this.input().value;
-    const variant = this.variantInput().value;
-    this.options = { ...this.options, ...patch, name, variant };
-    this.fill();
-    this.place();
-  }
-
   close() {
     this.root?.remove();
     this.root = null;
@@ -131,18 +117,6 @@ export class Popover {
     this.input().placeholder = isPart
       ? 'Property name, e.g. Image, Title'
       : 'Component name, e.g. Product Card';
-
-    const crumbs = this.$('.crumbs');
-    crumbs.replaceChildren();
-    crumbs.hidden = o.mode !== 'new' || o.crumbs.length < 2;
-    o.crumbs.forEach((label, index) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'crumb' + (index === o.activeCrumb ? ' active' : '');
-      chip.textContent = label;
-      chip.addEventListener('click', () => o.onCrumb(index));
-      crumbs.appendChild(chip);
-    });
 
     const input = this.input();
     if (!input.value) input.value = o.name;

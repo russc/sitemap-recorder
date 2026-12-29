@@ -11,7 +11,6 @@ import { suggest } from '../shared/learning';
 import type {
   ComponentDraft,
   ComponentView,
-  ContentMsg,
   ContentReply,
   ContentSync,
   DraftSource,
@@ -26,7 +25,6 @@ import {
   composedContains,
   composedParent,
   cssPath,
-  isTooBigForTarget,
   isVisible,
   querySelectors,
   rectOf,
@@ -54,9 +52,7 @@ type Pick =
 
 /** What the popover is currently about. */
 interface Target {
-  /** the picked element and its ancestors, innermost first */
-  chain: Element[];
-  index: number;
+  el: Element;
   /** set when editing an existing component */
   editId?: string;
 }
@@ -64,7 +60,6 @@ interface Target {
 /** Looks as similar as this count as "the same kind of element" for name-all-similar. */
 const SIMILAR_THRESHOLD = 0.95;
 const MIN_RESOLVE_SIMILARITY = 0.55;
-const MAX_CHAIN = 7;
 
 const SUPPRESSED_EVENTS = [
   'click',
@@ -330,7 +325,7 @@ export class SelectMode {
       add(this.boxFor(s.el, kind, `${title}?`));
     });
 
-    const current = this.target ? this.target.chain[this.target.index] : null;
+    const current = this.target?.el ?? null;
     if (this.previewSimilar && current) {
       for (const el of this.findSimilar(current)) add(this.boxFor(el, 'similar'));
     }
@@ -540,39 +535,21 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- the naming popover
 
-  private ancestorChain(el: Element): Element[] {
-    const chain = [el];
-    let last = boxOf(el);
-    for (let cur = composedParent(el); cur && chain.length < MAX_CHAIN; cur = composedParent(cur)) {
-      if (['HTML', 'BODY'].includes(cur.tagName)) break;
-      if (!isVisible(cur) || isTooBigForTarget(cur)) break;
-      const box = boxOf(cur);
-      const sameBox =
-        Math.abs(box.width - last.width) < 2 &&
-        Math.abs(box.height - last.height) < 2 &&
-        !this.candidateEls.has(cur);
-      if (sameBox) continue;
-      chain.push(cur);
-      last = box;
-    }
-    return chain;
-  }
-
   private openNew(el: Element, preset?: { name: string; variant?: string }) {
-    this.target = { chain: this.ancestorChain(el), index: 0 };
+    this.target = { el };
     const guess = preset ?? this.suggestionByEl.get(el);
     this.showPopover(guess?.name ?? '', guess?.variant ?? '');
   }
 
   private openEdit(id: string, el: Element) {
-    this.target = { chain: [el], index: 0, editId: id };
+    this.target = { el, editId: id };
     const view = this.sync?.components.find((c) => c.id === id);
     this.showPopover(view?.name ?? '', view?.variant ?? '');
   }
 
   private showPopover(name: string, variant = '') {
     const target = this.target!;
-    const el = target.chain[target.index];
+    const el = target.el;
     const box = boxOf(el);
     const editing = target.editId !== undefined;
 
@@ -582,20 +559,7 @@ export class SelectMode {
       name,
       variant,
       partType: 'text',
-      crumbs: target.chain.map(crumbLabel),
-      activeCrumb: target.index,
       similarCount: editing ? 0 : this.findSimilar(el).length,
-      onCrumb: (index) => {
-        target.index = index;
-        const chosen = target.chain[index];
-        const chosenBox = boxOf(chosen);
-        this.overlay.popover.update({
-          anchor: { x: chosenBox.left, y: chosenBox.top, w: chosenBox.width, h: chosenBox.height },
-          activeCrumb: index,
-          similarCount: this.findSimilar(chosen).length,
-        });
-        this.schedule();
-      },
       onSimilarHover: (on) => {
         this.previewSimilar = on;
         this.schedule();
@@ -626,14 +590,14 @@ export class SelectMode {
         name,
         variant,
       });
-      const el = target.chain[target.index];
+      const el = target.el;
       this.closePopover();
       this.applyReply(reply);
       this.flash(reply?.error ?? `Saved "${name}"`);
       if (thenParts && !reply?.error) this.parts.start(target.editId, el);
       return;
     }
-    const el = target.chain[target.index];
+    const el = target.el;
     const elements = [el, ...(similar ? this.findSimilar(el) : [])];
     this.closePopover();
     const reply = await this.save(
