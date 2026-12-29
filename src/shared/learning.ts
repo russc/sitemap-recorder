@@ -1,0 +1,162 @@
+/**
+ * "Learning": every name you confirm is remembered together with the signature
+ * of the element, and later elements that look similar are *suggested* with that
+ * name. Suggestions are never saved by themselves; accepting or rejecting one
+ * feeds back into the examples.
+ *
+ * All functions are pure and return new arrays.
+ */
+import { hash } from './hash';
+import {
+  Confidence,
+  Signature,
+  confidenceOf,
+  signatureKey,
+  similarity,
+  MEDIUM_CONFIDENCE,
+} from './signature';
+import { LearnedExample, nameKey } from './types';
+
+export interface Suggestion {
+  name: string;
+  score: number;
+  confidence: Confidence;
+  /** other names that were also used for similar elements, most frequent first */
+  alternatives: string[];
+}
+
+const exampleId = (signature: Signature, name: string) =>
+  'ex' + hash(signatureKey(signature) + '|' + nameKey(name));
+
+function upsert(
+  learned: LearnedExample[],
+  signature: Signature,
+  name: string,
+  now: number,
+  change: (example: LearnedExample) => void,
+): LearnedExample[] {
+  const id = exampleId(signature, name);
+  const existing = learned.find((e) => e.id === id);
+  if (existing) {
+    const next = { ...existing, name, lastSeen: now };
+    change(next);
+    return learned.map((e) => (e.id === id ? next : e));
+  }
+  const created: LearnedExample = {
+    id,
+    signature,
+    name,
+    accepted: 0,
+    rejected: 0,
+    lastSeen: now,
+  };
+  change(created);
+  return [...learned, created];
+}
+
+/** You labelled (or accepted a suggestion for) an element. */
+export function recordAccepted(
+  learned: LearnedExample[],
+  signature: Signature,
+  name: string,
+  now = Date.now(),
+): LearnedExample[] {
+  return upsert(learned, signature, name, now, (e) => {
+    e.accepted += 1;
+  });
+}
+
+/** You rejected `name` as a suggestion for an element with this signature. */
+export function recordRejected(
+  learned: LearnedExample[],
+  signature: Signature,
+  name: string,
+  now = Date.now(),
+): LearnedExample[] {
+  return upsert(learned, signature, name, now, (e) => {
+    e.rejected += 1;
+  });
+}
+
+/** A name was changed everywhere: fold its examples into the new name. */
+export function renameExamples(
+  learned: LearnedExample[],
+  from: string,
+  to: string,
+): LearnedExample[] {
+  if (nameKey(from) === nameKey(to)) {
+    return learned.map((e) => (nameKey(e.name) === nameKey(from) ? { ...e, name: to } : e));
+  }
+  let result = learned.filter((e) => nameKey(e.name) !== nameKey(from));
+  for (const e of learned.filter((x) => nameKey(x.name) === nameKey(from))) {
+    result = upsert(result, e.signature, to, e.lastSeen, (target) => {
+      target.accepted += e.accepted;
+      target.rejected += e.rejected;
+    });
+  }
+  return result;
+}
+
+export const deleteExample = (learned: LearnedExample[], id: string) =>
+  learned.filter((e) => e.id !== id);
+
+/** Examples from two sources (for example this site and the shared store), summed per example. */
+export function mergeExamples(a: LearnedExample[], b: LearnedExample[]): LearnedExample[] {
+  let result = a;
+  for (const e of b) {
+    result = upsert(result, e.signature, e.name, e.lastSeen, (target) => {
+      target.accepted += e.accepted;
+      target.rejected += e.rejected;
+    });
+  }
+  return result;
+}
+
+/** A rejection this close in similarity silences a name for the element. */
+const REJECT_SIMILARITY = 0.95;
+
+/**
+ * Best guess for what an element with `signature` is called, or null.
+ * Only names you have accepted at least once are considered, and a name you
+ * keep rejecting for a look-alike is not suggested again.
+ */
+export function suggest(learned: LearnedExample[], signature: Signature): Suggestion | null {
+  const byName = new Map<string, { name: string; score: number; accepted: number }>();
+
+  for (const e of learned) {
+    if (e.accepted <= 0) continue;
+    const score = similarity(signature, e.signature);
+    if (score < MEDIUM_CONFIDENCE) continue;
+    const key = nameKey(e.name);
+    const current = byName.get(key);
+    if (!current || score > current.score) {
+      byName.set(key, { name: e.name, score, accepted: e.accepted });
+    } else if (score === current.score) {
+      current.accepted += e.accepted;
+    }
+  }
+
+  const silenced = (name: string) =>
+    learned.some(
+      (e) =>
+        nameKey(e.name) === nameKey(name) &&
+        e.rejected > 0 &&
+        e.rejected >= e.accepted &&
+        similarity(signature, e.signature) >= REJECT_SIMILARITY,
+    );
+
+  const ranked = [...byName.values()]
+    .filter((c) => !silenced(c.name))
+    .sort((a, b) => b.score - a.score || b.accepted - a.accepted);
+  if (!ranked.length) return null;
+
+  const best = ranked[0];
+  const confidence = confidenceOf(best.score);
+  if (!confidence) return null;
+  return {
+    name: best.name,
+    score: best.score,
+    confidence,
+    alternatives: ranked.slice(1).map((c) => c.name),
+  };
+}

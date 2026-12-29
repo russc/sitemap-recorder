@@ -1,17 +1,24 @@
-export const SCHEMA_VERSION = 1;
+/**
+ * Data model of a site map (schema v2, curated).
+ *
+ * A map is a hand-built tree of pages. Each page holds the reusable components
+ * that were picked on it, and each component has a free-form name that can later
+ * be mapped to a design-system component.
+ */
+import type { Signature } from './signature';
+
+export const SCHEMA_VERSION = 2;
 export const SHADOW_SEP = ' >>> ';
 
+// ---------------------------------------------------------------- basics
+
 export type SelectorType = 'testid' | 'id' | 'href' | 'css' | 'text';
+
 export interface Selector {
   type: SelectorType;
   /** css-like types may contain SHADOW_SEP between shadow boundaries; `text` is Playwright-style `tag:has-text("...")` */
   value: string;
 }
-
-export type NodeKind = 'page' | 'overlay';
-export type ElementStatus = 'unseen' | 'covered' | 'noop' | 'external' | 'ignored' | 'blocked';
-export type EdgeOutcome = 'navigates' | 'opensOverlay' | 'closesOverlay';
-export type InterruptType = 'consent' | 'login' | 'other';
 
 export interface Rect {
   x: number;
@@ -20,76 +27,83 @@ export interface Rect {
   h: number;
 }
 
-export interface MapNode {
+// ---------------------------------------------------------------- pages
+
+export type PageKind = 'page' | 'overlay';
+
+export interface PageNode {
+  /** `page|<route>` for pages, `overlay|<pageId>|<name key>` for overlays */
   id: string;
-  kind: NodeKind;
-  /** normalized route (pages) */
+  kind: PageKind;
+  /** your own label for the page; this is what trees, mindmaps and exports show */
+  name: string;
+  /** normalized route, the identity of a page */
   route: string;
-  /** a sample full URL for the page this state lives on */
+  /** the address that was open when the page was added */
   url: string;
+  /** document.title at that moment (reference only) */
   title: string;
-  name?: string;
   notes?: string;
   parentId?: string;
-  overlaySig?: string;
-  overlayTag?: string;
-  shot?: string;
-  /** page itself is a login / auth page */
-  auth?: boolean;
-  /** only reachable while logged in */
+  /** position among the siblings of the same parent */
+  order: number;
   requiresAuth?: boolean;
-  firstSeen: number;
-  lastSeen: number;
-  visits: number;
+  /** id of the page screenshot in the shots store */
+  shot?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
-export interface MapElement {
+// ---------------------------------------------------------------- components
+
+export interface ComponentInstance {
   id: string;
-  nodeId: string;
-  fp: string;
+  pageId: string;
+  /** enclosing component on the same page, if any */
+  parentId?: string;
+  /** free-text name chosen by you */
+  name: string;
   tag: string;
-  ionType?: string;
-  role?: string;
-  label: string;
-  /** resolved absolute href (or routerLink target) when known */
-  href?: string;
+  /** selectors to find the element again; the `css` one is the identity */
   selectors: Selector[];
+  signature: Signature;
   rect?: Rect;
-  firstSeen: number;
-  lastSeen: number;
-  clicks: number;
-  noopClicks: number;
-  externalClicks: number;
-  ignored?: boolean;
-  blocked?: boolean;
-  manualCovered?: boolean;
-  clickShot?: string;
+  /** short text found inside, for recognising it in lists */
+  text?: string;
+  /** element screenshot id */
+  shot?: string;
+  /** the element was taller or wider than the viewport, so the screenshot is cut off */
+  clipped?: boolean;
+  /** the selectors no longer resolve on the live page */
+  stale?: boolean;
+  /** design-system component for this instance only (overrides the mapping of its name) */
+  designSystemId?: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
-export interface MapEdge {
+// ---------------------------------------------------------------- design system
+
+export interface DesignSystemComponent {
   id: string;
-  from: string;
-  elementId: string;
-  to: string;
-  outcome: EdgeOutcome;
-  hits: number;
-  firstSeen: number;
+  name: string;
+  category?: string;
+  description?: string;
+}
+
+/** What the learning feature remembers about a labelled element. */
+export interface LearnedExample {
+  id: string;
+  signature: Signature;
+  name: string;
+  /** times you confirmed (or accepted a suggestion for) this signature with this name */
+  accepted: number;
+  /** times you rejected this name as a suggestion for this signature */
+  rejected: number;
   lastSeen: number;
 }
 
-export interface Interrupt {
-  id: string;
-  type: InterruptType;
-  label: string;
-  source: 'auto' | 'user';
-  /** selectors for the banner/dialog root */
-  root: Selector[];
-  /** selectors for the action that dismisses it */
-  dismiss: Selector[];
-  dismissLabel?: string;
-  firstSeen: number;
-  lastSeen: number;
-}
+// ---------------------------------------------------------------- rules and map
 
 export interface Rules {
   /** e.g. "/item/:id" or "/users/*\/posts"; matching paths collapse onto the template */
@@ -100,110 +114,28 @@ export interface Rules {
   autoTemplate: boolean;
 }
 
-export interface SiteMap {
-  schemaVersion: number;
-  origin: string;
-  createdAt: number;
-  updatedAt: number;
-  rootId?: string;
-  nodes: Record<string, MapNode>;
-  elements: Record<string, MapElement>;
-  edges: Record<string, MapEdge>;
-  interrupts: Record<string, Interrupt>;
-  rules: Rules;
-  /** user-merged routes: normalized route -> route it is folded into */
-  aliases?: Record<string, string>;
-}
-
-/** What the content script reports for an interactive element. */
-export interface ElementInput {
-  fp: string;
-  tag: string;
-  ionType?: string;
-  role?: string;
-  label: string;
-  href?: string;
-  selectors: Selector[];
-  rect?: Rect;
-}
-
-export interface OverlayInfo {
-  sig: string;
-  tag: string;
-  title: string;
-}
-
-export interface InterruptHit {
-  id: string;
-  type: InterruptType;
-  label: string;
-  source: 'auto' | 'user';
-  root: Selector[];
-}
-
-export interface SnapshotInput {
-  url: string;
-  title: string;
-  overlay?: OverlayInfo | null;
-  elements: ElementInput[];
-  hasPassword?: boolean;
-  interrupts?: InterruptHit[];
-  loggedIn?: boolean;
-  ts: number;
-}
-
-export interface Ctx {
-  pageId: string;
-  overlayId?: string;
-}
-
-export interface PendingClick {
-  elementId: string;
-  fromCtxId: string;
-  ts: number;
-  navigating?: boolean;
-  deadline: number;
-}
-
-export type ChangeKind =
-  | 'newPage'
-  | 'newOverlay'
-  | 'newEdge'
-  | 'knownEdge'
-  | 'noop'
-  | 'external'
-  | 'newElements'
-  | 'interrupt'
-  | 'revisit';
-
-export interface Change {
-  kind: ChangeKind;
-  text: string;
-  nodeId?: string;
-  ts: number;
-}
-
-export interface CoverageEntry {
-  status: ElementStatus;
-  clicks: number;
-  /** labels of targets this element leads to */
-  targets: string[];
-  inherited?: boolean;
-}
-
-export interface Coverage {
-  ctxId: string;
-  nodeLabel: string;
-  total: number;
-  covered: number;
-  unseen: number;
-  /** keyed by element fingerprint */
-  entries: Record<string, CoverageEntry>;
-}
-
 export const DEFAULT_RULES: Rules = {
   templates: [],
   ignoreQuery: false,
   ignoredParams: [],
   autoTemplate: false,
 };
+
+export interface SiteMap {
+  schemaVersion: number;
+  origin: string;
+  createdAt: number;
+  updatedAt: number;
+  rootId?: string;
+  pages: Record<string, PageNode>;
+  components: Record<string, ComponentInstance>;
+  /** normalized component name -> design-system component id (null = deliberately unmapped) */
+  mappings: Record<string, string | null>;
+  learned: LearnedExample[];
+  rules: Rules;
+}
+
+// ---------------------------------------------------------------- shared helpers
+
+/** Normalizes a free-text name so "Product Card" and "product  card" count as one name. */
+export const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();

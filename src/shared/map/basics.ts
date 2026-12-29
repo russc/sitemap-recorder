@@ -1,44 +1,73 @@
-/** Ids, keys and small helpers shared by every part of the site-map model. */
+/** Ids, lookups and small helpers shared by every part of the site-map model. */
+import { hash } from '../hash';
 import { normalizeUrl } from '../normalize';
-import type { Ctx, MapNode, SiteMap } from '../types';
-import { DEFAULT_RULES, SCHEMA_VERSION } from '../types';
+import { DEFAULT_RULES, PageNode, SCHEMA_VERSION, SiteMap, nameKey } from '../types';
 
-/** An element fingerprint seen on at least this many distinct nodes is treated as shared chrome (tab bar, header...). */
-export const SHARED_MIN_NODES = 3;
-/** How long after a click a state change may still be attributed to it. */
-export const ATTRIBUTION_WINDOW_MS = 10000;
-
-export function emptyMap(origin: string, ts = Date.now()): SiteMap {
+export function emptyMap(origin: string, now = Date.now()): SiteMap {
   return {
     schemaVersion: SCHEMA_VERSION,
     origin,
-    createdAt: ts,
-    updatedAt: ts,
-    nodes: {},
-    elements: {},
-    edges: {},
-    interrupts: {},
+    createdAt: now,
+    updatedAt: now,
+    pages: {},
+    components: {},
+    mappings: {},
+    learned: [],
     rules: { ...DEFAULT_RULES, templates: [], ignoredParams: [] },
-    aliases: {},
   };
 }
 
-export const pageNodeId = (route: string) => `page|${route}`;
-export const overlayNodeId = (pageId: string, sig: string) => `overlay|${pageId}|${sig}`;
-export const elementIdOf = (nodeId: string, fp: string) => `${nodeId}#${fp}`;
-export const edgeIdOf = (from: string, elementId: string, to: string) =>
-  `${from}>${elementId}>${to}`;
-export const ctxNodeId = (c: Ctx) => c.overlayId ?? c.pageId;
+// ---------------------------------------------------------------- ids
 
-export function routeFor(map: Pick<SiteMap, 'rules' | 'aliases'>, url: string): string {
-  const r = normalizeUrl(url, map.rules);
-  return map.aliases?.[r] ?? r;
+export const pageIdFor = (route: string) => `page|${route}`;
+export const overlayIdFor = (pageId: string, name: string) => `overlay|${pageId}|${nameKey(name)}`;
+export const componentIdFor = (pageId: string, cssPath: string) => `${pageId}#c${hash(cssPath)}`;
+
+export const routeFor = (map: Pick<SiteMap, 'rules'>, url: string) => normalizeUrl(url, map.rules);
+
+// ---------------------------------------------------------------- tree helpers
+
+/** Direct children of `parentId` (or the top-level pages for `undefined`), in display order. */
+export function childPages(map: SiteMap, parentId: string | undefined): PageNode[] {
+  return Object.values(map.pages)
+    .filter((p) => p.parentId === parentId)
+    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
-export function nodeLabel(n: MapNode | undefined): string {
-  if (!n) return '?';
-  if (n.name) return n.name;
-  if (n.kind === 'overlay')
-    return `${n.overlayTag ?? 'overlay'}: ${n.title || n.overlaySig || ''}`.trim();
-  return n.route || '/';
+export function descendantIds(map: SiteMap, id: string): string[] {
+  const out: string[] = [];
+  const stack = [id];
+  while (stack.length) {
+    const current = stack.pop()!;
+    for (const child of childPages(map, current)) {
+      out.push(child.id);
+      stack.push(child.id);
+    }
+  }
+  return out;
+}
+
+/** Makes the `order` of the children of `parentId` 0..n-1 in their current order. */
+export function reindex(map: SiteMap, parentId: string | undefined) {
+  childPages(map, parentId).forEach((page, index) => {
+    page.order = index;
+  });
+}
+
+export const pageLabel = (map: SiteMap, id: string | undefined) =>
+  (id && map.pages[id]?.name) || id || '';
+
+/** Parent chain from the top-level page down to `id` (inclusive). */
+export function pathTo(map: SiteMap, id: string): PageNode[] {
+  const path: PageNode[] = [];
+  const seen = new Set<string>();
+  for (
+    let page = map.pages[id];
+    page && !seen.has(page.id);
+    page = map.pages[page.parentId ?? '']
+  ) {
+    seen.add(page.id);
+    path.unshift(page);
+  }
+  return path;
 }
