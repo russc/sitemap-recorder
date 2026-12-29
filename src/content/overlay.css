@@ -115,6 +115,7 @@
   font-size: 12px;
   line-height: 1.45;
   pointer-events: none;
+  z-index: 2147483647;
 }
 .hud b {
   color: #fff;
@@ -143,6 +144,8 @@
     0 0 0 1px rgba(0, 0, 0, 0.08);
   font-size: 13px;
   pointer-events: auto;
+  /* the outline layer has a z-index, so the popover needs a higher one to sit on top of it */
+  z-index: 2147483647;
 }
 .pop-title {
   margin-bottom: 8px;
