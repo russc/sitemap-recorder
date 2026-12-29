@@ -35,9 +35,8 @@ export interface PopoverOptions {
   onSkip?: () => void;
   onDelete?: () => void;
   onCancel: () => void;
-  /** parts: where we are in the walk-through, and what is in the element */
+  /** parts: where we are in the walk-through */
   step?: string;
-  detail?: string;
   nextLabel?: string;
 }
 
@@ -111,9 +110,6 @@ export class Popover {
     const isPart = o.mode === 'part';
     const titles = { new: 'Name this component', edit: 'Edit component', part: 'Label this part' };
     this.$('.pop-title').textContent = o.step ? `${titles[o.mode]} (${o.step})` : titles[o.mode];
-    const detail = this.$('.pop-detail');
-    detail.textContent = o.detail ?? '';
-    detail.hidden = !o.detail;
     this.input().placeholder = isPart
       ? 'Property name, e.g. Image, Title'
       : 'Component name, e.g. Product Card';

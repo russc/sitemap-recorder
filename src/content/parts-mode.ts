@@ -222,7 +222,6 @@ export class PartsMode {
       partType: existing?.type ?? propertyTypeFor(el),
       similarCount: 0,
       step: `${index + 1} of ${session.steps.length}`,
-      detail: `<${el.localName}> ${textOfElement(el).slice(0, 40)}`.trim(),
       nextLabel: last ? 'Finish' : 'Next \u2192',
       onSimilarHover: () => undefined,
       onSave: then(() => this.goTo(index + 1)),
