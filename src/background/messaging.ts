@@ -43,15 +43,6 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
         }))
       : [],
     learned: await examplesFor(state.origin),
-    names: summaries.map((n) => n.name),
-    variants: Object.fromEntries(
-      summaries.filter((n) => n.variants.length).map((n) => [n.key, n.variants]),
-    ),
-    propertyNames: [
-      ...new Set(
-        Object.values(map.components).flatMap((c) => (c.properties ?? []).map((p) => p.name)),
-      ),
-    ].sort(),
   };
 }
 

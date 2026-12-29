@@ -1,6 +1,5 @@
 /** The naming popover shown next to a picked element (lives inside the overlay's shadow root). */
 import type { PropertyType } from '../shared/types';
-import { nameKey } from '../shared/types';
 import template from './popover.html';
 
 /** What the popover is for: a new or existing component, or a part (property) inside one. */
@@ -19,11 +18,7 @@ export interface PopoverOptions {
   /** screen box of the element, used to place the popover next to it */
   anchor: { x: number; y: number; w: number; h: number };
   name: string;
-  /** every name already in use, for autocomplete (property names in the part modes) */
-  names: string[];
   variant: string;
-  /** variants already used, by name key, for autocomplete */
-  variants: Record<string, string[]>;
   /** type preselected for a part */
   partType: PropertyType;
   /** ancestors of the element, innermost first; the user can pick another level */
@@ -151,23 +146,16 @@ export class Popover {
 
     const input = this.input();
     if (!input.value) input.value = o.name;
-    input.oninput = () => {
-      this.renderNames();
-      this.renderVariants();
-    };
     input.onkeydown = (event) => this.onKey(event);
     input.onkeyup = (event) => event.stopPropagation();
-    this.renderNames();
 
     // component-only and part-only rows
     this.$('.component-only').hidden = isPart;
     this.$('.part-only').hidden = !isPart;
     const variant = this.variantInput();
     if (!variant.value) variant.value = o.variant;
-    variant.oninput = () => this.renderVariants();
     variant.onkeydown = (event) => this.onKey(event);
     variant.onkeyup = (event) => event.stopPropagation();
-    this.renderVariants();
     this.$<HTMLSelectElement>('select.ptype').value = o.partType;
 
     // Enter and Esc work from the type dropdown too, not just the text inputs
@@ -208,52 +196,6 @@ export class Popover {
     event.stopPropagation();
     if (event.key === 'Enter') this.submit(this.options!.onNext);
     else if (event.key === 'Escape') this.options!.onCancel();
-  }
-
-  /** Variants already used with the typed name, as one-click chips. */
-  private renderVariants() {
-    const o = this.options!;
-    const list = this.$('.variants');
-    list.replaceChildren();
-    const typed = this.variantInput().value.trim().toLowerCase();
-    const used = o.variants[nameKey(this.input().value)] ?? [];
-    const matches = used.filter((v) => v.toLowerCase() !== typed);
-    for (const variant of matches.slice(0, 6)) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'name-option';
-      item.textContent = variant;
-      item.addEventListener('click', () => {
-        this.variantInput().value = variant;
-        this.renderVariants();
-        this.variantInput().focus();
-      });
-      list.appendChild(item);
-    }
-    list.hidden = !matches.length;
-  }
-
-  private renderNames() {
-    const o = this.options!;
-    const typed = this.input().value.trim().toLowerCase();
-    const list = this.$('.names');
-    list.replaceChildren();
-    const matches = o.names
-      .filter((n) => n.toLowerCase().includes(typed) && n.toLowerCase() !== typed)
-      .slice(0, 6);
-    for (const name of matches) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'name-option';
-      item.textContent = name;
-      item.addEventListener('click', () => {
-        this.input().value = name;
-        this.renderNames();
-        this.input().focus();
-      });
-      list.appendChild(item);
-    }
-    list.hidden = !matches.length;
   }
 
   /** Hand the typed values to a button's callback. A component needs a name; a skipped part does not. */

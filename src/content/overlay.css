@@ -226,27 +226,6 @@
   outline: 2px solid #2563eb;
   border-color: transparent;
 }
-.names {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-.name-option {
-  padding: 2px 8px;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 12px;
-  cursor: pointer;
-}
-.variants {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
 .part-type {
   display: flex;
   gap: 5px;

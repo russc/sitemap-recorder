@@ -30,9 +30,8 @@ npm run build        # writes the extension to dist/
 2. **Select components.** Press **Select components** (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter` (this saves it and starts labelling its parts), or use **Save** to stop there.
    - The chips at the top of the popover choose the level: the clicked element or any of its ancestors.
    - "Also use this name for N similar elements" names every look-alike on the page in one go.
-   - Names you used before are offered as one-click chips.
    - Components inside other components become children automatically (naming an element adopts the components that are already inside it).
-   - **Variant** (optional free text, e.g. "Horizontal") tells apart versions of the same component. Variants you used with a name are offered as chips.
+   - **Variant** (optional free text, e.g. "Horizontal") tells apart versions of the same component.
    - Hold `Shift` while clicking to use the page normally. Turn on **Inspect any element** in the settings to pick things that are not outlined.
    - **Label parts.** **Next: label parts** (or `Enter`) saves the component and walks through the elements inside it one at a time, each outlined on the page. Type a property name (for example `Image`, `Title`, `Action`), check the type (image, icon, text, button, link, input, other; guessed from the tag) and press `Next` or `Enter`. **Skip** (or an empty name) leaves an element unlabelled. **Back** returns to the previous one, **Done** stops, and the last step says **Finish**. You can also click any outlined element on the page to jump to it. Labelled parts stay outlined with their names whenever selecting is on. Reopen the walk later with **Label parts** / **Edit parts** in the panel, or **Next** in the component's edit popover.
    - After labelling, "Apply N labels to M similar components?" copies them to look-alikes with the same name and variant (`Enter` applies, `Esc` skips). Parts are stored as a child-index path from the component, so they carry over to elements with the same markup.

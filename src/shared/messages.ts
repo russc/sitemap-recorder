@@ -75,12 +75,6 @@ export interface ContentSync {
   components: ComponentView[];
   /** examples to compute suggestions from */
   learned: LearnedExample[];
-  /** every name in use, for autocomplete */
-  names: string[];
-  /** variants already used, by name key, for autocomplete */
-  variants: Record<string, string[]>;
-  /** property names already used on any component, for autocomplete */
-  propertyNames: string[];
 }
 
 /** A guess shown in the panel; the content script owns the element. */
