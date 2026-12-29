@@ -216,7 +216,7 @@
 .pop-actions .spacer {
   flex: 1;
 }
-.pop button:not(.crumb):not(.name-option) {
+.pop-actions button {
   padding: 6px 12px;
   border: 1px solid #d1d5db;
   border-radius: 6px;
@@ -224,12 +224,12 @@
   font-size: 12px;
   cursor: pointer;
 }
-.pop button.primary {
+.pop-actions button.primary {
   border-color: #2563eb;
   background: #2563eb;
   color: #fff;
 }
-.pop button.danger {
+.pop-actions button.danger {
   border-color: #fecaca;
   color: #b91c1c;
 }

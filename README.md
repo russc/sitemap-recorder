@@ -1,15 +1,17 @@
 # Sitemap Recorder
 
-A Chrome extension that records the **structure** of a website while you click through it by hand.
+A Chrome extension for building a **curated map** of a website: its pages, how they nest, and the reusable components on each page.
 It works on regular sites and on Angular / Ionic apps (shadow DOM, click-handler navigation, `pushState` routing).
 
-It is not a click log. It builds one persistent map per site origin:
+Nothing is added automatically. You decide what goes in the map and where:
 
-- **Nodes** are pages (one per normalized route) and overlays (modals, drawers, popovers on a page).
-- **Elements** are every interactive thing found on a node (links, buttons, `ion-*` components, click-handler cards).
-- **Edges** connect `node --element--> node`.
+- **Pages** (and overlays such as modals and drawers) are added by hand, each with your own name and the address that was open. You arrange them into a hierarchy.
+- **Components** are picked on a page: the extension outlines what could be reusable, you click one and give it a name.
+- Each component gets an **element screenshot**.
+- Later the names are **mapped to a design-system list** you load (free naming first, mapping second).
+- The extension **learns** from your names and suggests them for look-alike elements, never saving a suggestion until you accept it.
 
-Visiting the same page or clicking the same element again adds nothing. Only missing nodes, elements and edges are added, so the map fills up as you explore and you can always see what is left.
+The result is a page tree with components below each page, a component catalog grouped by design-system component, a JSON file for automation and a zip with all screenshots.
 
 ## Install
 
@@ -24,82 +26,104 @@ npm run build        # writes the extension to dist/
 
 ## Use
 
-1. In the side panel press **Start recording** for the current site.
-2. Click through the site. The panel's _Live feed_ shows `NEW page`, `NEW link`, `NEW overlay` and `Known ...` entries, so you can tell whether a click taught the map anything.
-3. Watch the on-page **heatmap** (toggle with `Alt+Shift+H`):
-   - green `✓`: covered (clicked and its result is known)
-   - red `!`: not clicked yet
-   - grey: no effect, external, or ignored
-   - blue: blocked / needs auth
-   - amber: resolving (click still being attributed)
-4. Use the **Gaps** section to see pages that still have unseen elements and links that point to pages you never opened.
-5. Export from **Export / import**: `sitemap.html` (standalone mindmap viewer), `sitemap.json` (for automation) or a `.zip` with both plus all screenshots.
+1. **Add the page.** Open a page and, in the panel's **Page** tab, give it a name and choose where it belongs (its parent, or top level). For a modal, drawer or popover choose _overlay_ and its parent page. Opening a modal and pressing **Add overlay** does the same for the page you are on.
+2. **Select components.** Press **Select components** (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter`.
+   - The chips at the top of the popover choose the level: the clicked element or any of its ancestors.
+   - "Also use this name for N similar elements" names every look-alike on the page in one go.
+   - Names you used before are offered as one-click chips.
+   - Components inside other components become children automatically (naming a container adopts the components that are already inside it).
+   - Hold `Shift` while clicking to use the page normally. Turn on **Inspect any element** in the settings to pick things that are not outlined.
+3. **Review suggestions.** After you named a few elements, look-alikes on this and other pages are outlined with dashed amber boxes and a `Name?` label. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects. The panel lists them too, with **Accept all**. Hover a row to see the element on the page.
+4. **Arrange.** In **Structure**, drag pages onto each other (or use the arrows) to change the hierarchy. A line between rows places a page there. In the Page tab, each component has a "contained in" setting for fixing nesting.
+5. **Map to the design system.** In **Components**, load a list (JSON or CSV with `name`, `category`, `description`), then choose a design-system component for each name. The catalog below groups every instance by the component it maps to; a single instance can override its name's mapping.
+6. **Export** from **Data**: `sitemap.html` (standalone viewer), `sitemap.json` (for automation) or a `.zip` with both plus all screenshots.
 
 ### Shortcuts
 
-| Shortcut                  | Action                                                                                  |
-| ------------------------- | --------------------------------------------------------------------------------------- |
-| `Alt+Shift+H`             | toggle the heatmap                                                                      |
-| `Alt+Shift+S`             | capture a screenshot of the current view now                                            |
-| `Alt+click` on an element | open the heatmap menu: ignore, mark covered, tag as interrupt (consent / login / other) |
+| Shortcut      | Action                                    |
+| ------------- | ----------------------------------------- |
+| `Alt+Shift+H` | start / stop selecting components         |
+| `Alt+Shift+S` | take the page screenshot again            |
+| `Tab`         | next suggestion (while selecting)         |
+| `Enter`       | accept the highlighted suggestion         |
+| `Backspace`   | reject the highlighted suggestion         |
+| `Shift+click` | click through to the page while selecting |
+
+### What counts as a candidate
+
+Outlines are drawn for these kinds of elements (each can be switched off in _Select mode settings_):
+
+- **Components**: custom elements, Angular component hosts (`_nghost-*`), `ion-*` tags. Components that render with `display: contents` get the box of what they render.
+- **Landmarks and widgets**: `header`, `nav`, `main`, `footer`, `aside`, `form`, `table`, `dialog`, and elements with a widget or landmark ARIA role.
+- **Repeated structures**: siblings that share one structure (cards, list rows).
+- **Controls**: buttons, inputs, links and anything with a click listener.
+
+Shadow DOM is searched too. Elements that are too small or as large as the page are skipped.
+
+### How learning works
+
+Every named element is remembered as a _signature_: its tag, role, Angular host marker, normalized classes (framework noise removed), attribute names that describe variants, the shape of its children (`div[img,h3,p]|button[]`) and a coarse size class. Text, ids and positions are ignored, so "Product Card" with different data still matches.
+
+- A candidate that is similar enough to a labelled element is suggested with that name (_high_ or _medium_ confidence; the minimum is a setting).
+- Rejecting a suggestion remembers it: the same name is not suggested again for look-alikes once rejections outweigh acceptances.
+- Learning is per site by default. **Share what is learned between sites** in the settings also uses names from other sites.
+- The **Learned** tab lists what is remembered and lets you forget single examples or everything.
 
 ### Angular, Ionic and web components
 
-The recorder looks inside shadow DOM and treats these as clickable, not just `<a>` and `<button>`:
+The extension looks inside shadow DOM. A small script in the page's own world (`main-world-hooks.ts`) notes which elements get a `click` listener and when custom elements are defined or shadow roots attached, so lazily loaded components are outlined as soon as they appear. Pages that were already open when the extension was installed or reloaded need a page reload for that script to run.
 
-- Angular: `routerLink` (and the dev-mode `ng-reflect-router-link`), AngularJS `ng-click`, and anything with a `(click)` handler.
-- Ionic: `ion-button`, `ion-item[button|href|routerlink]`, `ion-card[button]`, tab / segment / fab / back / menu buttons, `ion-nav-link`, `ion-router-link`, `ion-chip`, and so on. Taps on the inner `<button>` inside these are attributed to the `ion-*` host.
-- Any web component: a custom element with an `href`, a `tabindex >= 0`, or a shadow root with `delegatesFocus`, plus components that are `display: contents` (their box is taken from what they render).
-- Click handlers that leave no trace in the markup. A small script in the page's own world (`main-world-hooks.ts`) notes which elements get a `click` / `pointerup` / `touchend` listener or an `onclick` property and marks them `data-sr-click` just before each scan. Handlers added to a shared parent (event delegation) cannot be attributed to a child this way; those fall back to the `cursor: pointer` heuristic.
-- Late components: when `customElements.define()` runs (lazy-loaded Ionic / Stencil components) or a shadow root is attached, the page is re-scanned.
+### Elements that move or disappear
 
-Pages that were already open when the extension was installed or reloaded need a page reload so the hooks script runs.
-
-### Interrupts (GDPR banners, logins, ...)
-
-Cookie banners and login walls are not part of the structure. They are detected by heuristics (consent text plus a dismiss button, a password field inside a dialog) or tagged by you with `Alt+click`. The map stores them separately together with the selector that dismisses them, so an automated crawler can handle them first.
+A component is found again by its stored selectors (a CSS path that pierces shadow roots, plus `data-testid`, `id` and text selectors). If it can no longer be found, it is marked _not found on page_ in the panel and viewer instead of being deleted.
 
 ### Normalizing URLs
 
-_URL normalization rules_ in the panel control which URLs count as the same page (for example `/item/:id`, ignoring the query string, ignored parameters). **Apply to whole map** re-keys everything already recorded and merges duplicates.
+_URL normalization rules_ in **Data** control which addresses count as the same page (for example `/item/:id`, ignoring the query string, ignored parameters). **Apply to whole map** re-keys the pages and merges duplicates.
 
-### Importing
+### Importing and earlier versions
 
-Import a previous `sitemap.json` in **Export / import**. Only what is missing is merged in.
+Import a `sitemap.json` in **Data**. Only what is missing is merged in. Maps recorded by version 1 (automatic click tracking) are converted when they are opened: pages and overlays are kept and arranged by their links into a tree; recorded elements, edges, interrupts and coverage are dropped.
 
 ## What the JSON contains
 
-`sitemap.json` is meant for scripts. Besides `nodes`, `elements` and `edges` it contains, for every node, the shortest click path from the root (selector, label and href for each step), shadow-piercing selectors (joined with `>>>`), coverage per element, the interrupts with their dismiss selectors, and the links that were seen but never visited.
+`sitemap.json` is meant for scripts and can be imported again. It has:
+
+- `tree`: pages as you arranged them, each with its `components` (nested the way you nested them) and `children` pages.
+- `pages` and `components`: flat records with their screenshot file name, selectors (shadow-piercing, joined with `>>>`), signature and design-system mapping.
+- `catalog`: instances grouped by design-system component, `designSystem`, `mappings` and the `learned` examples.
 
 ## Limits
 
-- Screenshots are taken only for the active tab of the focused window.
-- Cross-origin iframes are not recorded. Clicks that leave the origin are stored as `external`.
-- Closed shadow roots can only be seen after enabling **Force open shadow roots** in the panel (this registers a script in the page's main world, so reload the page afterwards).
-- `file://`, `chrome://` pages and the Chrome Web Store cannot be recorded.
-- Back / forward and typed URLs never create edges. Only a click that leads to a new context does.
+- Screenshots are taken only for the active tab of the focused window. Elements are scrolled into view first; an element taller or wider than the window is cut off and flagged `clipped`.
+- Cross-origin iframes are not inspected.
+- Closed shadow roots can only be seen after enabling **Force open shadow roots** in the settings (reload the page afterwards).
+- `file://`, `chrome://` pages and the Chrome Web Store cannot be used.
+- The design-system list is global (shared by all sites), the map is per site.
 
 ## Development
 
 ```sh
 npm run watch         # rebuild on change
 npm run typecheck
-npm test              # vitest: idempotency, coverage, merging, import
+npm test              # vitest: pages, components, signatures, learning, export, migration
 npm run format        # prettier
 npm run fixture       # serves test-fixture/ at http://localhost:4173
 ```
 
-`test-fixture/` is a small SPA with shadow-DOM `ion-button` / `ion-item`, a `pushState` router, click-handler cards, a help modal, a cookie banner, a login page, a never-visited link and an external link. Use it to try the extension.
+`test-fixture/` is a small SPA with shadow-DOM `ion-button` / `ion-item`, a repeated Angular-style `app-card` (with `_nghost-*`) on several pages, a footer, a `pushState` router, a help modal, a cookie banner and a login page. Use it to try the extension.
 
 ### Code layout
 
 ```
-src/shared/        map data model: normalize, upsert, snapshot, coverage, rebuild, export, import, tree
-src/background/    service worker: state, messaging, screenshots, pending clicks, content/panel handlers
-src/content/       page side: scanner, dom helpers, heatmap (+ heatmap.css), click tracking,
-                   main-world-hooks (click listeners, web component events)
-src/sidepanel/     panel: store, views/*, actions, export (+ sidepanel.html / .css)
-src/viewer/        standalone mindmap (viewer.html template, viewer.css, graph.css, d3 modules)
+src/shared/        data model and pure logic: types, signature, learning, map/* (pages, components,
+                   mappings, catalog), migrate, import, export, tree
+src/background/    service worker: state, messaging, screenshots, learned store, content/panel handlers
+src/content/       page side: candidates, features, overlay (+ css), popover (+ html), select-mode,
+                   dom helpers, main-world-hooks
+src/sidepanel/     panel: store, views/* (page, structure, components, learned, data, settings),
+                   actions, export (+ sidepanel.html / .css)
+src/viewer/        standalone viewer (viewer.html template, viewer.css, graph.css, d3 modules, catalog)
 scripts/           esbuild build and icon generator
 tests/             vitest
 ```

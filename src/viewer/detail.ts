@@ -43,7 +43,7 @@ function overview(): string {
     <h2>${esc(map.origin)}</h2>
     <div class="pill-row">
       <span class="pill">${pages.length - overlays} pages</span>
-      <span class="pill">${overlays} overlays</span>
+      <span class="pill">${overlays} ${overlays === 1 ? 'overlay' : 'overlays'}</span>
       <span class="pill">${components} components</span>
     </div>
     <p class="muted">

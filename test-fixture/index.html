@@ -18,9 +18,9 @@
   </head>
   <body>
     <!--
-  Fixture for Sitemap Recorder: a pushState-routed SPA built entirely from shadow-DOM custom
-  elements (some named like Ionic components), click-handler-only navigation (no <a>),
-  a modal overlay, a cookie banner (interrupt), a login page and a never-visited link.
+  Fixture for Sitemap Recorder: a pushState-routed SPA built from shadow-DOM custom elements
+  (some named like Ionic components), a repeated Angular-style <app-card> (with _nghost-* markers)
+  on several pages, a header, nav and footer, a modal overlay, a cookie banner and a login page.
 -->
     <fx-shell></fx-shell>
     <script>
@@ -91,6 +91,21 @@
         );
       }, 1200);
 
+      // ---- Angular-style component: light DOM, _nghost-* marker, repeated on several pages
+      class AppCard extends HTMLElement {}
+      customElements.define('app-card', AppCard);
+
+      const CARD_IMAGE =
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="#93c5fd"/></svg>',
+        );
+      const card = (title, text) => `
+        <app-card _nghost-ng-c4242 class="card elevated ng-star-inserted">
+          <div class="body"><img alt="" src="${CARD_IMAGE}"><h3>${title}</h3><p>${text}</p></div>
+          <button type="button">Buy</button>
+        </app-card>`;
+
       const PAGES = {
         '/': {
           title: 'Home',
@@ -102,6 +117,7 @@
         <ion-button data-open="help">Help</ion-button>
         <ion-button data-noop>Do nothing</ion-button>
       </div>
+      <section class="grid">${card('Featured sneaker', 'Limited drop')}${card('Everyday tee', 'Soft cotton')}</section>
       <fx-card>Listener-only card</fx-card>
       <p><fx-link href="/contact">Web component link</fx-link> <fx-tab tabindex="0" data-go="/products">Focusable tab</fx-tab> <fx-lazy></fx-lazy></p>
       <p><a href="/never-visited">A link nobody clicked</a></p>
@@ -111,6 +127,7 @@
           title: 'Products',
           render: () => `
       <h1>Products</h1>
+      <section class="grid">${[1, 2, 3, 4].map((i) => card('Product ' + i, 'Description ' + i)).join('')}</section>
       ${[1, 2, 3].map((i) => `<ion-item button routerlink="/products/${i}">Product ${i}</ion-item>`).join('')}
       <div class="card" data-go="/products/3" style="cursor:pointer;margin-top:12px;padding:12px;background:#fff">Featured (click-handler card)</div>`,
         },
@@ -147,6 +164,10 @@
         nav{display:flex;gap:12px;padding:10px 16px;background:#111827}
         nav button{background:transparent;color:#fff;border:1px solid #374151;border-radius:6px;padding:6px 10px;cursor:pointer}
         main{padding:16px} .row{display:flex;gap:10px;flex-wrap:wrap}
+        .grid{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+        app-card{display:block;width:200px;padding:10px;background:#fff;border:1px solid #d1d5db;border-radius:8px}
+        app-card img{display:block;width:100%;height:60px}
+        footer{padding:14px 16px;background:#e5e7eb;color:#374151}
         .banner{position:fixed;left:0;right:0;bottom:0;background:#1f2937;color:#fff;padding:14px 18px;display:flex;gap:12px;align-items:center;z-index:50}
         .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:40}
         .modal .box{background:#fff;padding:18px 22px;border-radius:10px;min-width:280px}
@@ -158,6 +179,7 @@
         <button data-go="/login">Login</button>
       </nav>
       <main></main>
+      <footer>Fixture footer &copy; 2026</footer>
       <div class="slot"></div>
       <div class="banner-slot"></div>`;
           this.main = r.querySelector('main');
