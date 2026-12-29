@@ -160,3 +160,38 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
     alternatives: ranked.slice(1).map((c) => c.name),
   };
 }
+
+/**
+ * One component was renamed: take back the old name's credit for its
+ * signature and give it to the new name.
+ */
+export function moveExample(
+  learned: LearnedExample[],
+  signature: Signature,
+  from: string,
+  to: string,
+  now = Date.now(),
+): LearnedExample[] {
+  const id = exampleId(signature, from);
+  const updated = learned
+    .map((e) => (e.id === id ? { ...e, accepted: Math.max(0, e.accepted - 1) } : e))
+    .filter((e) => e.accepted > 0 || e.rejected > 0);
+  return recordAccepted(updated, signature, to, now);
+}
+
+/** Two copies of the same example (for example site and shared) count once: the larger one wins. */
+export function unionExamples(a: LearnedExample[], b: LearnedExample[]): LearnedExample[] {
+  const byId = new Map(a.map((e) => [e.id, e]));
+  for (const e of b) {
+    const current = byId.get(e.id);
+    if (!current) byId.set(e.id, e);
+    else
+      byId.set(e.id, {
+        ...current,
+        accepted: Math.max(current.accepted, e.accepted),
+        rejected: Math.max(current.rejected, e.rejected),
+        lastSeen: Math.max(current.lastSeen, e.lastSeen),
+      });
+  }
+  return [...byId.values()];
+}

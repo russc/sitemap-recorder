@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sitemap Recorder",
   "version": "0.1.0",
-  "description": "Builds a de-duplicated structural map of a site (pages, overlays, links) while you click around, with coverage heatmap and mindmap export.",
+  "description": "Build a curated map of a site by hand: add pages to a hierarchy, pick and name reusable components on each page, map them to a design system, and export a mindmap and catalog.",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "webNavigation", "storage", "sidePanel", "scripting", "unlimitedStorage"],
   "host_permissions": ["<all_urls>"],
@@ -17,13 +17,13 @@
   "action": { "default_title": "Sitemap Recorder" },
   "side_panel": { "default_path": "sidepanel.html" },
   "commands": {
-    "toggle-heatmap": {
+    "toggle-select": {
       "suggested_key": { "default": "Alt+Shift+H" },
-      "description": "Toggle the coverage heatmap"
+      "description": "Turn component select mode on or off"
     },
     "capture-now": {
       "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Re-capture a screenshot and re-scan the current state"
+      "description": "Re-capture the screenshot of the current page"
     }
   },
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }

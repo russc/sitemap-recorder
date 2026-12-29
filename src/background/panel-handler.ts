@@ -1,32 +1,57 @@
-/** Handles messages from the side panel (settings, edits, import, clear...). */
-import { applyForceOpen } from './main-world';
-import { deleteMapRecord, deleteShotBlob, getShotBlob } from '../shared/db';
-import { PanelMsg, PanelReply, PanelState } from '../shared/messages';
+/** Handles messages from the side panel: page and component edits, settings, import and export support. */
+import { deleteMapRecord, deleteShotBlob } from '../shared/db';
+import { mergeImported } from '../shared/import';
+import {
+  deleteExample,
+  moveExample,
+  renameExamples,
+  unionExamples,
+} from '../shared/learning';
+import {
+  PanelMsg,
+  PanelReply,
+  PanelState,
+  Settings,
+} from '../shared/messages';
 import { originOf } from '../shared/normalize';
 import {
-  contextCoverage,
-  ctxNodeId,
-  deleteNode,
+  addPage,
+  applyRules,
+  deleteComponent,
+  deletePage,
   emptyMap,
-  mergeMaps,
-  mergeNodes,
-  rekey,
+  findPageByUrl,
+  movePage,
+  parseDesignSystem,
+  patchComponent,
+  renameComponent,
+  renameName,
+  repointPage,
+  setMapping,
+  setParent,
   setRoot,
+  updatePage,
 } from '../shared/sitemap';
+import { nameKey } from '../shared/types';
+import { updateLearned } from './learned';
+import { afterMutation, broadcast, pushSync, pushSyncAll, sendToTab } from './messaging';
+import { applyForceOpen } from './main-world';
+import { capturePageShot, captureComponentShot } from './screenshots';
 import {
-  runtime,
-  tabStates,
-  maps,
-  feeds,
-  persistTimers,
-  ready,
-  persistTabs,
+  ensureTab,
   getMap,
+  maps,
+  overlaysOf,
+  persistMap,
+  persistTabs,
+  ready,
+  runtime,
+  saveDesignSystem,
+  saveSettings,
+  saveSharedLearned,
+  tabStates,
+  workingPage,
 } from './state';
-import { sendToTab, pushConfig, broadcast, afterMutation } from './messaging';
-import { captureNodeShot } from './screenshots';
-
-// ------------------------------------------------------------------ side panel
 
 export async function activeTab(tabId?: number): Promise<chrome.tabs.Tab | undefined> {
   if (tabId) {
@@ -36,180 +61,318 @@ export async function activeTab(tabId?: number): Promise<chrome.tabs.Tab | undef
       return undefined;
     }
   }
-  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  return t;
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
 }
 
 export async function panelState(tabId?: number): Promise<PanelState> {
   const tab = await activeTab(tabId);
   const origin = tab?.url ? originOf(tab.url) : null;
-  const map = origin ? await getMap(origin) : null;
-  const st = tab?.id ? tabStates.get(tab.id) : undefined;
-  const ctx = st && st.origin === origin ? st.ctx : null;
-  return {
-    tab: tab?.id ? { id: tab.id, url: tab.url ?? '', origin } : null,
-    recording: origin ? !!runtime.recording[origin] : false,
+  const base: PanelState = {
+    tab: tab?.id && tab.url ? { id: tab.id, url: tab.url, title: tab.title ?? '', origin } : null,
     settings: runtime.settings,
+    selecting: false,
+    map: null,
+    page: null,
+    working: null,
+    overlays: [],
+    designSystem: runtime.designSystem,
+    suggestions: [],
+    shotsPending: runtime.shotsPending,
+  };
+  if (!tab?.id || !tab.url || !origin || !/^https?:/.test(tab.url)) return base;
+
+  const state = ensureTab(tab.id, origin, tab.url, tab.title ?? '');
+  const map = await getMap(origin);
+  const page = findPageByUrl(map, tab.url) ?? null;
+  return {
+    ...base,
+    selecting: state.selecting,
     map,
-    ctx,
-    coverage: map && ctx ? contextCoverage(map, ctx) : null,
-    feed: origin ? (feeds.get(origin) ?? []) : [],
+    page,
+    working: workingPage(map, state) ?? null,
+    overlays: overlaysOf(map, page ?? undefined),
+    suggestions: state.suggestions,
   };
 }
 
-export function resetTabsFor(origin: string) {
-  for (const [tabId, st] of tabStates) {
-    if (st.origin !== origin) continue;
-    st.ctx = null;
-    st.pending = null;
-    void sendToTab(tabId, { type: 'rescan' });
-  }
+const ok = async (tabId?: number): Promise<PanelReply> => ({ ok: true, state: await panelState(tabId) });
+const fail = (error: string): PanelReply => ({ ok: false, error });
+
+function deleteShots(ids: (string | undefined)[]) {
+  for (const id of ids) if (id) void deleteShotBlob(id);
+}
+
+/** After pages change, a tab may point at a working page that is gone. */
+function resetWorkingPages(origin: string) {
+  for (const state of tabStates.values()) if (state.origin === origin) state.workingPageId = undefined;
   persistTabs();
 }
 
 export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
   await ready;
+
   switch (msg.type) {
     case 'panel:getState':
-      return { state: await panelState(msg.tabId) };
+      return ok(msg.tabId);
 
-    case 'panel:setRecording': {
-      runtime.recording[msg.origin] = msg.on;
-      await chrome.storage.local.set({ recording: runtime.recording });
-      if (msg.on) resetTabsFor(msg.origin);
-      await pushConfig(msg.origin);
-      broadcast(msg.origin);
-      return { ok: true };
+    case 'panel:setSelecting': {
+      const tab = await activeTab(msg.tabId);
+      const origin = tab?.url ? originOf(tab.url) : null;
+      if (!tab?.id || !tab.url || !origin) return fail('Open an http(s) page first.');
+      ensureTab(tab.id, origin, tab.url, tab.title ?? '').selecting = msg.on;
+      persistTabs();
+      await pushSync(tab.id);
+      broadcast(origin);
+      return ok(tab.id);
+    }
+
+    case 'panel:setWorking': {
+      const state = tabStates.get(msg.tabId);
+      if (!state) return fail('Unknown tab.');
+      state.workingPageId = msg.pageId ?? undefined;
+      persistTabs();
+      await pushSync(msg.tabId);
+      return ok(msg.tabId);
     }
 
     case 'panel:setSettings': {
-      const prev = runtime.settings;
-      runtime.settings = { ...runtime.settings, ...msg.settings };
-      await chrome.storage.local.set({ settings: runtime.settings });
-      if (runtime.settings.forceOpenShadow !== prev.forceOpenShadow)
+      const before = runtime.settings;
+      runtime.settings = {
+        ...before,
+        ...msg.settings,
+        filters: { ...before.filters, ...(msg.settings.filters ?? {}) },
+      } as Settings;
+      await saveSettings();
+      if (runtime.settings.forceOpenShadow !== before.forceOpenShadow) {
         await applyForceOpen(runtime.settings.forceOpenShadow);
-      await pushConfig();
-      return { ok: true };
-    }
-
-    case 'panel:patchElement': {
-      const map = await getMap(msg.origin);
-      const el = map.elements[msg.elementId];
-      if (!el) return { error: 'element not found' };
-      for (const [k, v] of Object.entries(msg.patch)) {
-        if (v) (el as unknown as Record<string, unknown>)[k] = true;
-        else delete (el as unknown as Record<string, unknown>)[k];
       }
-      await afterMutation(msg.origin);
-      return { ok: true };
+      if (runtime.settings.shareLearning && !before.shareLearning) {
+        // start the shared store with everything learned so far
+        for (const map of maps.values()) {
+          runtime.sharedLearned = unionExamples(runtime.sharedLearned, map.learned);
+        }
+        await saveSharedLearned();
+      }
+      await pushSyncAll();
+      broadcast();
+      return ok();
     }
 
-    case 'panel:patchNode': {
-      const map = await getMap(msg.origin);
-      const n = map.nodes[msg.nodeId];
-      if (!n) return { error: 'node not found' };
-      Object.assign(n, msg.patch);
-      for (const k of ['name', 'notes'] as const) if (n[k] === '') delete n[k];
-      for (const k of ['auth', 'requiresAuth'] as const) if (!n[k]) delete n[k];
-      await afterMutation(msg.origin);
-      return { ok: true };
+    // ---------------------------------------------------------------- pages
+
+    case 'panel:addPage': {
+      const tab = await activeTab(msg.tabId);
+      const origin = tab?.url ? originOf(tab.url) : null;
+      if (!tab?.id || !tab.url || !origin) return fail('Open an http(s) page first.');
+      const map = await getMap(origin);
+      const result = addPage(map, {
+        url: tab.url,
+        title: tab.title ?? '',
+        name: msg.name,
+        kind: msg.kind,
+        parentId: msg.parentId,
+        position: msg.position,
+      });
+      if (!result.ok) return fail(result.error);
+      const state = ensureTab(tab.id, origin, tab.url, tab.title ?? '');
+      state.workingPageId = msg.kind === 'overlay' ? result.page.id : undefined;
+      await afterMutation(origin);
+      if (result.created) void capturePageShot(tab.id, origin, result.page.id);
+      return ok(tab.id);
     }
 
-    case 'panel:mergeNodes': {
+    case 'panel:updatePage': {
       const map = await getMap(msg.origin);
-      const merged = mergeNodes(map, msg.srcId, msg.dstId);
-      if (merged === map) return { error: 'can only merge two different pages' };
-      maps.set(msg.origin, merged);
-      resetTabsFor(msg.origin);
+      const result = updatePage(map, msg.id, msg.patch);
+      if (!result.ok) return fail(result.error);
       await afterMutation(msg.origin);
-      return { ok: true };
+      return ok();
     }
 
-    case 'panel:deleteNode': {
+    case 'panel:repointPage': {
+      const tab = await activeTab(msg.tabId);
+      if (!tab?.url) return fail('Open the page in the tab first.');
       const map = await getMap(msg.origin);
-      const n = map.nodes[msg.nodeId];
-      if (n?.shot) void deleteShotBlob(n.shot);
-      deleteNode(map, msg.nodeId);
-      resetTabsFor(msg.origin);
+      const result = repointPage(map, msg.id, tab.url, tab.title);
+      if (!result.ok) return fail(result.error);
+      resetWorkingPages(msg.origin);
       await afterMutation(msg.origin);
-      return { ok: true };
+      return ok(msg.tabId);
+    }
+
+    case 'panel:movePage': {
+      const map = await getMap(msg.origin);
+      const result = movePage(map, msg.id, msg.parentId, msg.index);
+      if (!result.ok) return fail(result.error);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:deletePage': {
+      const map = await getMap(msg.origin);
+      const result = deletePage(map, msg.id, msg.mode);
+      if (!result.ok) return fail(result.error);
+      deleteShots(result.removedShots);
+      resetWorkingPages(msg.origin);
+      await afterMutation(msg.origin);
+      return ok();
     }
 
     case 'panel:setRoot': {
-      setRoot(await getMap(msg.origin), msg.nodeId);
+      const map = await getMap(msg.origin);
+      const result = setRoot(map, msg.id);
+      if (!result.ok) return fail(result.error);
       await afterMutation(msg.origin);
-      return { ok: true };
+      return ok();
     }
 
-    case 'panel:recapture': {
-      const tabs = await chrome.tabs.query({ active: true });
-      for (const t of tabs) {
-        const st = t.id ? tabStates.get(t.id) : undefined;
-        if (t.id && st?.origin === msg.origin && st.ctx && ctxNodeId(st.ctx) === msg.nodeId) {
-          const ok = await captureNodeShot(t.id, msg.origin, msg.nodeId, true);
-          return ok ? { ok: true } : { error: 'capture failed (is the window visible?)' };
-        }
-      }
-      return { error: 'Open that page/overlay in the active tab first, then recapture.' };
+    case 'panel:recapturePage': {
+      const tab = await activeTab(msg.tabId);
+      const map = await getMap(msg.origin);
+      const current = tab?.url ? findPageByUrl(map, tab.url) : undefined;
+      const page = map.pages[msg.id];
+      const here = current && page && (current.id === page.id || overlaysOf(map, current).some((o) => o.id === page.id));
+      if (!tab?.id || !here) return fail('Open that page in the tab to re-capture it.');
+      void capturePageShot(tab.id, msg.origin, msg.id, true);
+      return ok(tab.id);
     }
+
+    // ---------------------------------------------------------------- components
+
+    case 'panel:renameComponent': {
+      const map = await getMap(msg.origin);
+      const result = renameComponent(map, msg.id, msg.name);
+      if (!result.ok) return fail(result.error);
+      const { component, previousName } = result;
+      if (nameKey(previousName) !== nameKey(component.name)) {
+        await updateLearned(msg.origin, (l) =>
+          moveExample(l, component.signature, previousName, component.name),
+        );
+      }
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:renameName': {
+      const map = await getMap(msg.origin);
+      if (!renameName(map, msg.from, msg.to)) return fail('Nothing was renamed.');
+      await updateLearned(msg.origin, (l) => renameExamples(l, msg.from, msg.to));
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:deleteComponent': {
+      const map = await getMap(msg.origin);
+      deleteShots([deleteComponent(map, msg.id)]);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:setParent': {
+      const map = await getMap(msg.origin);
+      const result = setParent(map, msg.id, msg.parentId ?? undefined);
+      if (!result.ok) return fail(result.error);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:recaptureComponent': {
+      const map = await getMap(msg.origin);
+      if (!map.components[msg.id]) return fail('Unknown component.');
+      void captureComponentShot(msg.tabId, msg.origin, msg.id);
+      return ok(msg.tabId);
+    }
+
+    case 'panel:setOverride': {
+      const map = await getMap(msg.origin);
+      if (!patchComponent(map, msg.id, { designSystemId: msg.designSystemId })) return fail('Unknown component.');
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:setMapping': {
+      const map = await getMap(msg.origin);
+      setMapping(map, msg.name, msg.designSystemId);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    // ---------------------------------------------------------------- design system and learning
+
+    case 'panel:importDesignSystem': {
+      let list;
+      try {
+        list = parseDesignSystem(msg.text);
+      } catch {
+        return fail('That file is not valid JSON or CSV.');
+      }
+      if (!list.length) return fail('No components found in the file.');
+      runtime.designSystem = list;
+      await saveDesignSystem();
+      broadcast();
+      return { ...(await ok()), count: list.length };
+    }
+
+    case 'panel:clearDesignSystem':
+      runtime.designSystem = [];
+      await saveDesignSystem();
+      broadcast();
+      return ok();
+
+    case 'panel:deleteExample':
+      await updateLearned(msg.origin, (l) => deleteExample(l, msg.id));
+      await afterMutation(msg.origin);
+      return ok();
+
+    case 'panel:resetLearned':
+      await updateLearned(msg.origin, () => []);
+      await afterMutation(msg.origin);
+      return ok();
+
+    case 'panel:suggestion':
+      await sendToTab(msg.tabId, { type: 'suggestion', action: msg.action, ids: msg.ids });
+      return { ok: true };
+
+    case 'panel:highlight':
+      void sendToTab(msg.tabId, { type: 'highlight', id: msg.id });
+      return { ok: true };
+
+    // ---------------------------------------------------------------- data
 
     case 'panel:setRules': {
       const map = await getMap(msg.origin);
-      maps.set(msg.origin, rekey(map, msg.rules));
-      resetTabsFor(msg.origin);
+      deleteShots(applyRules(map, msg.rules));
+      resetWorkingPages(msg.origin);
       await afterMutation(msg.origin);
-      return { ok: true };
-    }
-
-    case 'panel:deleteInterrupt': {
-      const map = await getMap(msg.origin);
-      delete map.interrupts[msg.id];
-      void pushConfig(msg.origin);
-      await afterMutation(msg.origin);
-      return { ok: true };
+      return ok();
     }
 
     case 'panel:import': {
       const map = await getMap(msg.origin);
-      const incoming = msg.map;
-      if (incoming.origin !== msg.origin)
-        return { error: `Export is for ${incoming.origin}, not ${msg.origin}` };
-      if (!incoming.nodes || !incoming.elements || !incoming.edges)
-        return { error: 'Not a sitemap export' };
-      incoming.interrupts ??= {};
-      incoming.aliases ??= {};
-      incoming.rules ??= map.rules;
-      // shots referenced by an export only exist if they are in this browser's database
-      for (const n of Object.values(incoming.nodes))
-        if (n.shot && !(await getShotBlob(n.shot))) delete n.shot;
-      for (const e of Object.values(incoming.elements))
-        if (e.clickShot && !(await getShotBlob(e.clickShot))) delete e.clickShot;
-      maps.set(msg.origin, mergeMaps(map, incoming));
-      resetTabsFor(msg.origin);
+      const result = mergeImported(map, msg.map);
+      persistMap(msg.origin);
       await afterMutation(msg.origin);
-      void pushConfig(msg.origin);
-      return { ok: true };
+      return { ...(await ok()), count: result.pages + result.components };
     }
 
     case 'panel:clear': {
       const map = await getMap(msg.origin);
-      for (const n of Object.values(map.nodes)) if (n.shot) void deleteShotBlob(n.shot);
-      for (const e of Object.values(map.elements))
-        if (e.clickShot) void deleteShotBlob(e.clickShot);
+      deleteShots([
+        ...Object.values(map.pages).map((p) => p.shot),
+        ...Object.values(map.components).map((c) => c.shot),
+      ]);
       maps.set(msg.origin, emptyMap(msg.origin));
-      clearTimeout(persistTimers.get(msg.origin));
       await deleteMapRecord(msg.origin);
-      feeds.delete(msg.origin);
-      resetTabsFor(msg.origin);
-      broadcast(msg.origin);
-      void pushConfig(msg.origin);
-      return { ok: true };
+      resetWorkingPages(msg.origin);
+      for (const state of tabStates.values()) if (state.origin === msg.origin) state.suggestions = [];
+      await afterMutation(msg.origin);
+      return ok();
     }
 
-    case 'panel:rescan': {
-      const tab = await activeTab();
-      if (tab?.id) void sendToTab(tab.id, { type: 'rescan' });
+    case 'panel:rescan':
+      await sendToTab(msg.tabId, { type: 'rescan' });
       return { ok: true };
-    }
   }
 }
+

@@ -1,118 +1,211 @@
+/**
+ * Everything that travels between the three parts of the extension:
+ * content script <-> service worker <-> side panel.
+ */
+import type { Confidence } from './signature';
+import type { Signature } from './signature';
 import type {
-  Change,
-  Coverage,
-  ElementInput,
-  Interrupt,
-  InterruptHit,
-  InterruptType,
-  OverlayInfo,
+  ComponentInstance,
+  DesignSystemComponent,
+  LearnedExample,
+  PageKind,
+  PageNode,
+  Rect,
   Rules,
   Selector,
   SiteMap,
-  Ctx,
-  MapNode,
 } from './types';
 
-export interface Settings {
-  heatmap: boolean;
-  forceOpenShadow: boolean;
-  loggedIn: boolean;
+// ---------------------------------------------------------------- settings
+
+/** Which kinds of elements are outlined as candidates in select mode. */
+export interface CandidateFilters {
+  /** custom elements, Angular component hosts, ion-* components */
+  components: boolean;
+  /** header, nav, footer, aside, form, table, dialog, ARIA landmarks and widgets */
+  landmarks: boolean;
+  /** siblings that share one structure (cards, list rows) */
+  repeated: boolean;
+  /** buttons, inputs and anything with a click listener */
+  controls: boolean;
 }
 
-export interface ContentConfig {
-  recording: boolean;
-  heatmap: boolean;
-  interrupts: Interrupt[];
+export interface Settings {
+  forceOpenShadow: boolean;
+  /** share learned examples between sites (off: each site learns separately) */
+  shareLearning: boolean;
+  /** allow selecting any element, not just candidates */
+  inspectAny: boolean;
+  /** lowest confidence at which suggestions are shown */
+  minConfidence: Confidence;
+  filters: CandidateFilters;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  forceOpenShadow: false,
+  shareLearning: false,
+  inspectAny: false,
+  minConfidence: 'medium',
+  filters: { components: true, landmarks: true, repeated: true, controls: true },
+};
+
+// ---------------------------------------------------------------- shared shapes
+
+/** A component as the content script needs to know it (enough to find and outline it). */
+export interface ComponentView {
+  id: string;
+  name: string;
+  parentId?: string;
+  selectors: Selector[];
+  signature: Signature;
+  stale?: boolean;
+}
+
+/** Everything the content script needs to know about the current tab. */
+export interface ContentSync {
+  selecting: boolean;
+  settings: Pick<Settings, 'inspectAny' | 'minConfidence' | 'filters'>;
+  /** the page (or overlay) components are being added to, null if it is not in the map yet */
+  page: { id: string; name: string; kind: PageKind } | null;
+  components: ComponentView[];
+  /** examples to compute suggestions from */
+  learned: LearnedExample[];
+  /** every name in use, for autocomplete */
+  names: string[];
+}
+
+/** A guess shown in the panel; the content script owns the element. */
+export interface SuggestionItem {
+  id: string;
+  name: string;
+  confidence: Confidence;
+  score: number;
+  tag: string;
+  text?: string;
+}
+
+/** What the content script sends to create a component. */
+export interface ComponentDraft {
+  name: string;
+  tag: string;
+  selectors: Selector[];
+  signature: Signature;
+  rect?: Rect;
+  text?: string;
+  /** innermost existing component that contains this one */
+  parentId?: string;
+  /** existing components that sit inside this one and should become its children */
+  adoptIds?: string[];
+}
+
+export type DraftSource = 'manual' | 'suggestion';
+
+export interface MeasureReply {
+  /** the element's box in viewport CSS pixels after it was scrolled into view */
+  rect: Rect;
+  viewport: { w: number; h: number };
 }
 
 // ---------------------------------------------------------------- content -> background
 
-export interface SnapshotPayload {
-  url: string;
-  title: string;
-  overlay: OverlayInfo | null;
-  elements: ElementInput[];
-  hasPassword: boolean;
-  interrupts: InterruptHit[];
-}
-
-export type ElementAction = 'ignore' | 'unignore' | 'covered' | 'uncovered' | 'interrupt';
-
 export type ContentMsg =
-  | { type: 'hello' }
-  | { type: 'snapshot'; snap: SnapshotPayload }
-  | {
-      type: 'click';
-      el: ElementInput;
-      interruptId?: string;
-      point: { x: number; y: number };
-      viewport: { w: number; h: number };
-    }
-  | {
-      type: 'elementAction';
-      action: ElementAction;
-      el: ElementInput;
-      interruptType?: InterruptType;
-      interruptRoot?: Selector[];
-      interruptLabel?: string;
-    };
+  | { type: 'hello'; url: string; title: string }
+  | { type: 'pageChanged'; url: string; title: string }
+  | { type: 'component:add'; drafts: ComponentDraft[]; source: DraftSource }
+  | { type: 'component:reject'; signature: Signature; name: string }
+  | { type: 'component:rename'; id: string; name: string }
+  | { type: 'component:delete'; id: string }
+  | { type: 'component:stale'; stale: string[]; fresh: string[] }
+  | { type: 'suggestions'; items: SuggestionItem[] };
 
 export interface ContentReply {
-  config?: ContentConfig;
-  coverage?: Coverage | null;
+  sync?: ContentSync;
+  error?: string;
+  /** ids of the components that were created or updated, in draft order */
+  ids?: string[];
 }
 
 // ---------------------------------------------------------------- background -> content
 
 export type ToContentMsg =
-  | { type: 'config'; config: ContentConfig }
-  | { type: 'coverage'; coverage: Coverage | null }
+  | { type: 'sync'; sync: ContentSync }
+  | { type: 'measure'; selectors: Selector[] }
   | { type: 'prepareShot' }
   | { type: 'restoreShot' }
-  | { type: 'rescan' };
+  | { type: 'rescan' }
+  | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
+  | { type: 'highlight'; id: string | null };
 
 // ---------------------------------------------------------------- side panel -> background
 
 export interface PanelState {
-  tab: { id: number; url: string; origin: string | null } | null;
-  recording: boolean;
+  tab: { id: number; url: string; title: string; origin: string | null } | null;
   settings: Settings;
+  selecting: boolean;
   map: SiteMap | null;
-  ctx: Ctx | null;
-  coverage: Coverage | null;
-  feed: Change[];
+  /** the page this tab's URL belongs to, if it was added */
+  page: PageNode | null;
+  /** the page or overlay components are currently added to */
+  working: PageNode | null;
+  /** overlays that belong to `page`, to switch the working target */
+  overlays: PageNode[];
+  designSystem: DesignSystemComponent[];
+  suggestions: SuggestionItem[];
+  /** screenshots still waiting in the capture queue */
+  shotsPending: number;
+}
+
+export interface AddPageRequest {
+  tabId: number;
+  name: string;
+  kind: PageKind;
+  parentId: string | null;
+  position?: number;
 }
 
 export type PanelMsg =
   | { type: 'panel:getState'; tabId?: number }
-  | { type: 'panel:setRecording'; origin: string; on: boolean }
+  | { type: 'panel:setSelecting'; tabId: number; on: boolean }
+  | { type: 'panel:setWorking'; tabId: number; pageId: string | null }
   | { type: 'panel:setSettings'; settings: Partial<Settings> }
+  | ({ type: 'panel:addPage' } & AddPageRequest)
   | {
-      type: 'panel:patchElement';
+      type: 'panel:updatePage';
       origin: string;
-      elementId: string;
-      patch: { ignored?: boolean; manualCovered?: boolean; blocked?: boolean };
+      id: string;
+      patch: Partial<Pick<PageNode, 'name' | 'notes' | 'requiresAuth'>>;
     }
-  | {
-      type: 'panel:patchNode';
-      origin: string;
-      nodeId: string;
-      patch: Partial<Pick<MapNode, 'name' | 'notes' | 'auth' | 'requiresAuth'>>;
-    }
-  | { type: 'panel:mergeNodes'; origin: string; srcId: string; dstId: string }
-  | { type: 'panel:deleteNode'; origin: string; nodeId: string }
-  | { type: 'panel:setRoot'; origin: string; nodeId: string }
-  | { type: 'panel:recapture'; origin: string; nodeId: string }
+  | { type: 'panel:repointPage'; origin: string; id: string; tabId: number }
+  | { type: 'panel:movePage'; origin: string; id: string; parentId: string | null; index?: number }
+  | { type: 'panel:deletePage'; origin: string; id: string; mode: 'cascade' | 'promote' }
+  | { type: 'panel:setRoot'; origin: string; id: string }
+  | { type: 'panel:recapturePage'; origin: string; id: string; tabId: number }
+  | { type: 'panel:renameComponent'; origin: string; id: string; name: string }
+  | { type: 'panel:renameName'; origin: string; from: string; to: string }
+  | { type: 'panel:deleteComponent'; origin: string; id: string }
+  | { type: 'panel:setParent'; origin: string; id: string; parentId: string | null }
+  | { type: 'panel:recaptureComponent'; origin: string; id: string; tabId: number }
+  | { type: 'panel:setOverride'; origin: string; id: string; designSystemId: string | null | undefined }
+  | { type: 'panel:setMapping'; origin: string; name: string; designSystemId: string | null | undefined }
+  | { type: 'panel:importDesignSystem'; text: string }
+  | { type: 'panel:clearDesignSystem' }
+  | { type: 'panel:deleteExample'; origin: string; id: string }
+  | { type: 'panel:resetLearned'; origin: string }
+  | { type: 'panel:suggestion'; tabId: number; action: 'accept' | 'reject'; ids: string[] }
+  | { type: 'panel:highlight'; tabId: number; id: string | null }
   | { type: 'panel:setRules'; origin: string; rules: Rules }
-  | { type: 'panel:deleteInterrupt'; origin: string; id: string }
   | { type: 'panel:import'; origin: string; map: SiteMap }
   | { type: 'panel:clear'; origin: string }
-  | { type: 'panel:rescan' };
+  | { type: 'panel:rescan'; tabId: number };
 
 export interface PanelReply {
   ok?: boolean;
   error?: string;
   state?: PanelState;
+  /** for imports and design-system loads: how many things were read */
+  count?: number;
 }
 
 export const MAP_CHANGED = 'event:mapChanged';
+
+export type { ComponentInstance };

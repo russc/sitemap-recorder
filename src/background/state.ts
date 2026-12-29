@@ -4,65 +4,86 @@
  * written to IndexedDB / chrome.storage and reloaded lazily.)
  */
 import { getMapRecord, putMapRecord } from '../shared/db';
-import { Settings } from '../shared/messages';
-import { emptyMap } from '../shared/sitemap';
-import { Change, Ctx, PendingClick, SiteMap } from '../shared/types';
+import { DEFAULT_SETTINGS, Settings, SuggestionItem } from '../shared/messages';
+import { isV1Map, migrateV1 } from '../shared/migrate';
+import { emptyMap, findPageByUrl } from '../shared/sitemap';
+import type { DesignSystemComponent, LearnedExample, PageNode, SiteMap } from '../shared/types';
 
 export interface TabState {
   origin: string;
-  ctx: Ctx | null;
-  pending: PendingClick | null;
+  url: string;
+  title: string;
+  /** select mode: components can be picked on the page */
+  selecting: boolean;
+  /** overlay (or page) components are added to, when it differs from the page of the URL */
+  workingPageId?: string;
+  suggestions: SuggestionItem[];
 }
-
-export const NOOP_WAIT_MS = 3000;
-export const NAVIGATION_WAIT_MS = 15000;
 
 export const tabStates = new Map<number, TabState>();
 export const maps = new Map<string, SiteMap>();
-export const feeds = new Map<string, Change[]>();
-/** Mutable global settings, loaded from chrome.storage.local at startup. */
-export const runtime = {
-  /** which origins are currently being recorded */
-  recording: {} as Record<string, boolean>,
-  settings: { heatmap: true, forceOpenShadow: false, loggedIn: false } as Settings,
-};
-export const queues = new Map<number, Promise<unknown>>();
 export const persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Global values, loaded from chrome.storage.local at startup. */
+export const runtime = {
+  settings: { ...DEFAULT_SETTINGS } as Settings,
+  designSystem: [] as DesignSystemComponent[],
+  /** learned examples shared between sites (only used when settings.shareLearning is on) */
+  sharedLearned: [] as LearnedExample[],
+  /** screenshots waiting in the capture queue */
+  shotsPending: 0,
+};
 
 // ------------------------------------------------------------------ bootstrap / persistence
 
 export const ready = (async () => {
   const [local, session] = await Promise.all([
-    chrome.storage.local.get(['recording', 'settings']),
-    chrome.storage.session.get(['tabs', 'feeds']),
+    chrome.storage.local.get(['settings', 'designSystem', 'sharedLearned']),
+    chrome.storage.session.get(['tabs']),
   ]);
-  runtime.recording = (local.recording as Record<string, boolean>) ?? {};
-  runtime.settings = { ...runtime.settings, ...((local.settings as Partial<Settings>) ?? {}) };
-  for (const [k, v] of Object.entries((session.tabs as Record<string, TabState>) ?? {}))
-    tabStates.set(Number(k), v);
-  for (const [k, v] of Object.entries((session.feeds as Record<string, Change[]>) ?? {}))
-    feeds.set(k, v);
+  const saved = (local.settings as Partial<Settings>) ?? {};
+  runtime.settings = {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    filters: { ...DEFAULT_SETTINGS.filters, ...(saved.filters ?? {}) },
+  };
+  runtime.designSystem = (local.designSystem as DesignSystemComponent[]) ?? [];
+  runtime.sharedLearned = (local.sharedLearned as LearnedExample[]) ?? [];
+  for (const [id, state] of Object.entries((session.tabs as Record<string, TabState>) ?? {})) {
+    tabStates.set(Number(id), state);
+  }
 })();
 
-export let tabsTimer: ReturnType<typeof setTimeout> | undefined;
+let tabsTimer: ReturnType<typeof setTimeout> | undefined;
 export function persistTabs() {
   clearTimeout(tabsTimer);
   tabsTimer = setTimeout(() => {
-    void chrome.storage.session.set({
-      tabs: Object.fromEntries(tabStates),
-      feeds: Object.fromEntries(feeds),
-    });
+    void chrome.storage.session.set({ tabs: Object.fromEntries(tabStates) });
   }, 300);
 }
 
+export const saveSettings = () => chrome.storage.local.set({ settings: runtime.settings });
+export const saveDesignSystem = () => chrome.storage.local.set({ designSystem: runtime.designSystem });
+export const saveSharedLearned = () =>
+  chrome.storage.local.set({ sharedLearned: runtime.sharedLearned });
+
+/** Loads a map from IndexedDB (upgrading schema 1 maps) or starts an empty one. */
 export async function getMap(origin: string): Promise<SiteMap> {
-  let m = maps.get(origin);
-  if (!m) {
-    m = (await getMapRecord(origin)) ?? emptyMap(origin);
-    if (!m.aliases) m.aliases = {};
-    maps.set(origin, m);
+  let map = maps.get(origin);
+  if (map) return map;
+
+  const stored = await getMapRecord(origin);
+  if (stored && isV1Map(stored)) {
+    map = migrateV1(stored);
+    void putMapRecord(map);
+  } else {
+    map = (stored as SiteMap | undefined) ?? emptyMap(origin);
   }
-  return m;
+  map.components ??= {};
+  map.mappings ??= {};
+  map.learned ??= [];
+  maps.set(origin, map);
+  return map;
 }
 
 export function persistMap(origin: string) {
@@ -70,35 +91,42 @@ export function persistMap(origin: string) {
   persistTimers.set(
     origin,
     setTimeout(() => {
-      const m = maps.get(origin);
-      if (m) void putMapRecord(m);
+      const map = maps.get(origin);
+      if (map) void putMapRecord(map);
     }, 250),
   );
 }
 
-export function enqueue<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
-  const prev = queues.get(tabId) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
-  queues.set(
-    tabId,
-    next.catch(() => undefined),
-  );
-  return next;
-}
+// ------------------------------------------------------------------ tabs
 
-export function ensureState(tabId: number, origin: string): TabState {
-  let st = tabStates.get(tabId);
-  if (!st || st.origin !== origin) {
-    st = { origin, ctx: null, pending: null };
-    tabStates.set(tabId, st);
+export function ensureTab(tabId: number, origin: string, url: string, title: string): TabState {
+  let state = tabStates.get(tabId);
+  if (!state || state.origin !== origin) {
+    state = { origin, url, title, selecting: false, suggestions: [] };
+    tabStates.set(tabId, state);
+  } else {
+    state.url = url;
+    state.title = title;
   }
-  return st;
+  return state;
 }
 
-export function pushFeed(origin: string, changes: Change[]) {
-  if (!changes.length) return;
-  const f = feeds.get(origin) ?? [];
-  f.unshift(...changes.slice().reverse());
-  feeds.set(origin, f.slice(0, 80));
-  persistTabs();
+/** Overlays that belong to a page. */
+export function overlaysOf(map: SiteMap, page: PageNode | undefined): PageNode[] {
+  if (!page) return [];
+  return Object.values(map.pages)
+    .filter(
+      (p) => p.kind === 'overlay' && (p.parentId === page.id || p.id.startsWith(`overlay|${page.id}|`)),
+    )
+    .sort((a, b) => a.order - b.order);
+}
+
+/** The page components are added to: the chosen overlay, else the page of the tab's URL. */
+export function workingPage(map: SiteMap, state: TabState): PageNode | undefined {
+  const page = findPageByUrl(map, state.url);
+  const chosen = state.workingPageId ? map.pages[state.workingPageId] : undefined;
+  if (chosen && page && (chosen.id === page.id || overlaysOf(map, page).some((o) => o.id === chosen.id))) {
+    return chosen;
+  }
+  return page;
 }
