@@ -1,0 +1,239 @@
+/* Styles of the on-page overlay (outlines, hint bar and naming popover). */
+
+:host {
+  all: initial;
+}
+
+* {
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483646;
+}
+
+/* ------------------------------------------------------------ outlines */
+
+.box {
+  position: fixed;
+  display: none;
+  pointer-events: none;
+  border-radius: 3px;
+}
+
+.box .badge {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  max-width: 260px;
+  margin-bottom: 1px;
+  padding: 1px 6px;
+  border-radius: 4px 4px 0 0;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* a possible component */
+.box.candidate {
+  border: 1px solid rgba(37, 99, 235, 0.45);
+  background: rgba(37, 99, 235, 0.03);
+}
+.box.hover {
+  border: 2px solid #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+}
+.box.hover .badge {
+  background: #2563eb;
+}
+
+/* already named */
+.box.selected {
+  border: 2px solid #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+}
+.box.selected .badge {
+  background: #16a34a;
+}
+
+/* a guess from what you named before */
+.box.suggestion {
+  border: 2px dashed #d97706;
+  background: rgba(245, 158, 11, 0.1);
+}
+.box.suggestion .badge {
+  background: #d97706;
+}
+.box.focus {
+  border: 3px solid #d97706;
+  background: rgba(245, 158, 11, 0.22);
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.3);
+}
+.box.focus .badge {
+  background: #b45309;
+}
+
+/* elements that would get the same name */
+.box.similar {
+  border: 2px dashed #16a34a;
+  background: rgba(22, 163, 74, 0.12);
+}
+
+/* hovered from the side panel */
+.box.highlight {
+  border: 3px solid #7c3aed;
+  background: rgba(124, 58, 237, 0.15);
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.25);
+}
+.box.highlight .badge {
+  background: #7c3aed;
+}
+
+/* ------------------------------------------------------------ hint bar */
+
+.hud {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  max-width: 360px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.92);
+  color: #f9fafb;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.hud b {
+  color: #fff;
+}
+.hud .muted {
+  color: #9ca3af;
+}
+.hud .warn {
+  color: #fbbf24;
+}
+.hud .flash {
+  color: #86efac;
+}
+
+/* ------------------------------------------------------------ popover */
+
+.pop {
+  position: fixed;
+  width: 300px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.25),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.pop-title {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.crumb {
+  max-width: 130px;
+  padding: 2px 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: #f9fafb;
+  color: #374151;
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumb.active {
+  border-color: #2563eb;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.pop input.name {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #9ca3af;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.pop input.name:focus {
+  outline: 2px solid #2563eb;
+  border-color: transparent;
+}
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.name-option {
+  padding: 2px 8px;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.similar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #166534;
+}
+.pop-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+}
+.pop-actions .spacer {
+  flex: 1;
+}
+.pop button:not(.crumb):not(.name-option) {
+  padding: 6px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pop button.primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+.pop button.danger {
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.pop-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #6b7280;
+}
+[hidden] {
+  display: none !important;
+}

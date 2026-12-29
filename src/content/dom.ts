@@ -1,7 +1,5 @@
-import { hash } from '../shared/hash';
 import { CLICK_ATTR } from '../shared/hooks';
-import { normalizeLabel } from '../shared/normalize';
-import { ElementInput, Rect, SHADOW_SEP, Selector } from '../shared/types';
+import { Rect, SHADOW_SEP, Selector } from '../shared/types';
 
 export const HEATMAP_HOST_ID = '__sitemap_recorder_heatmap__';
 
@@ -278,17 +276,6 @@ export function hrefOf(el: Element): string | undefined {
   }
 }
 
-function hrefForFp(h?: string): string {
-  if (!h) return '';
-  try {
-    const u = new URL(h);
-    const hr = /^#!?\//.test(u.hash) ? u.hash : '';
-    return u.origin + u.pathname + hr;
-  } catch {
-    return h;
-  }
-}
-
 // ------------------------------------------------------------------ selectors
 
 const VOLATILE_ID = /\d{3,}|[0-9a-f]{8,}|ion-overlay|^ng-|:r\d|^\d|^__|-\d+$/i;
@@ -412,27 +399,6 @@ export function querySelectors(selectors: Selector[]): Element | null {
     if (el) return el;
   }
   return null;
-}
-
-// ------------------------------------------------------------------ descriptors
-
-export function describe(el: Element): ElementInput {
-  const label = elementLabel(el);
-  const href = hrefOf(el);
-  const tag = el.localName;
-  const role = el.getAttribute('role') ?? undefined;
-  const norm = normalizeLabel(label);
-  const key = [tag, role ?? '', norm, hrefForFp(href), norm || href ? '' : cssPath(el)].join('|');
-  return {
-    fp: 'e' + hash(key),
-    tag,
-    ionType: tag.startsWith('ion-') ? tag : undefined,
-    role,
-    label,
-    href,
-    selectors: buildSelectors(el, label),
-    rect: rectOf(el),
-  };
 }
 
 export function cursorIsPointer(el: Element): boolean {
