@@ -40,6 +40,8 @@ export interface PopoverOptions {
   /** parts: back to the previous part, or stop */
   onBack?: (result: PopoverResult) => void;
   onDone?: (result: PopoverResult) => void;
+  /** parts: leave this element unlabelled and go on (what was typed is dropped) */
+  onSkip?: () => void;
   onDelete?: () => void;
   onCancel: () => void;
   /** parts: where we are in the walk-through, and what is in the element */
@@ -188,15 +190,17 @@ export class Popover {
     button('save').hidden = isPart;
     button('back').hidden = !o.onBack;
     button('done').hidden = !o.onDone;
+    button('skip').hidden = !o.onSkip;
     button('cancel').onclick = () => o.onCancel();
     button('save').onclick = () => this.submit(o.onSave);
     button('back').onclick = () => this.submit(o.onBack);
     button('done').onclick = () => this.submit(o.onDone);
+    button('skip').onclick = () => o.onSkip?.();
     button('next').onclick = () => this.submit(o.onNext);
     button('next').textContent =
       o.nextLabel ?? (isPart ? 'Next \u2192' : 'Next: label parts \u2192');
     this.$('.pop-hint').textContent = isPart
-      ? 'Enter: next part (leave the name empty to skip), Esc: stop'
+      ? 'Enter: next part, Skip or an empty name: leave it unlabelled, Esc: stop'
       : 'Enter: save and label its parts, Esc: cancel';
   }
 

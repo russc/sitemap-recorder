@@ -234,6 +234,10 @@ export class PartsMode {
       onSave: then(() => this.goTo(index + 1)),
       onNext: then(() => this.goTo(index + 1)),
       onBack: index > 0 ? then(() => this.goTo(index - 1)) : undefined,
+      onSkip: () => {
+        this.closePart();
+        this.goTo(index + 1);
+      },
       onDone: then(() => this.finish()),
       onDelete: existing ? () => void this.deleteProperty(existing.id, index) : undefined,
       onCancel: () => this.closePart(),

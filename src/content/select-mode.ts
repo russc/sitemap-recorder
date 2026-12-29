@@ -33,6 +33,7 @@ import {
 } from './dom';
 import { signatureOfElement, textOfElement } from './features';
 import { Box, Overlay } from './overlay';
+import { resolveRelative } from './parts';
 import { PartsMode, Send } from './parts-mode';
 import type { PopoverResult } from './popover';
 
@@ -309,6 +310,14 @@ export class SelectMode {
     for (const [id, el] of this.resolved) {
       const name = this.sync?.components.find((v) => v.id === id)?.name;
       add(this.boxFor(el, id === this.highlightId ? 'highlight' : 'selected', name));
+    }
+    // labelled parts stay visible outside the labelling walk
+    for (const [id, el] of this.resolved) {
+      const properties = this.sync?.components.find((v) => v.id === id)?.properties ?? [];
+      for (const property of properties) {
+        const part = resolveRelative(el, property.path);
+        if (part) add(this.boxFor(part, 'labeled', `${property.name} (${property.type})`));
+      }
     }
     this.suggestions.forEach((s, index) => {
       const kind =
