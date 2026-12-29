@@ -237,7 +237,8 @@ async function importMapFile(origin: string, input: HTMLInputElement) {
       if (parsed.designSystem.length && !store.state?.designSystem.length) {
         await call({ type: 'panel:importDesignSystem', text: JSON.stringify(parsed.designSystem) });
       }
-      if (reply.ok) toast(`Imported ${reply.count} pages and components; only missing items were added.`);
+      if (reply.ok)
+        toast(`Imported ${reply.count} pages and components; only missing items were added.`);
     }
   } catch (error) {
     toast('Import failed: ' + String(error));
@@ -272,11 +273,15 @@ export async function onChange(event: Event) {
 
   if (data.setting) {
     message = { type: 'panel:setSettings', settings: { [data.setting]: checked } };
-    if (data.setting === 'forceOpenShadow') toast('Reload the pages you inspect for this to take effect.');
+    if (data.setting === 'forceOpenShadow')
+      toast('Reload the pages you inspect for this to take effect.');
   } else if (data.settingValue) {
     message = { type: 'panel:setSettings', settings: { [data.settingValue]: input.value } };
   } else if (data.filter) {
-    message = { type: 'panel:setSettings', settings: { filters: { [data.filter]: checked } as never } };
+    message = {
+      type: 'panel:setSettings',
+      settings: { filters: { [data.filter]: checked } as never },
+    };
   } else if (data.field === 'working') {
     message = { type: 'panel:setWorking', tabId: tab.id, pageId: input.value };
   } else if (data.field === 'ds-import') {
@@ -321,7 +326,8 @@ function messageForOriginField(origin: string, input: HTMLInputElement): PanelMs
     };
   }
   if (data.page && store.selectedPage) {
-    const patch = data.page === 'requiresAuth' ? { requiresAuth: input.checked } : { [data.page]: input.value };
+    const patch =
+      data.page === 'requiresAuth' ? { requiresAuth: input.checked } : { [data.page]: input.value };
     return { type: 'panel:updatePage', origin, id: store.selectedPage, patch };
   }
   return null;

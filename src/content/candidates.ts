@@ -130,14 +130,19 @@ function isControl(el: Element): boolean {
 
 /** Group key for "siblings with the same structure". */
 function structureKey(el: Element): string {
-  const classes = [...el.classList].filter((c) => !/\d|^ng-|^ion-/.test(c)).sort().join('.');
+  const classes = [...el.classList]
+    .filter((c) => !/\d|^ng-|^ion-/.test(c))
+    .sort()
+    .join('.');
   return `${el.localName}|${classes}|${childShape(el)}`;
 }
 
 const REPEATABLE_TEXT_TAGS = new Set(['li', 'tr', 'article']);
 
 function worthRepeating(el: Element): boolean {
-  return el.children.length > 0 || REPEATABLE_TEXT_TAGS.has(el.localName) || el.localName.includes('-');
+  return (
+    el.children.length > 0 || REPEATABLE_TEXT_TAGS.has(el.localName) || el.localName.includes('-')
+  );
 }
 
 // ---------------------------------------------------------------- scanning

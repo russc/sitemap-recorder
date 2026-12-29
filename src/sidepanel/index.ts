@@ -1,6 +1,15 @@
 /** Side panel entry point: wires events, then loads the first state. */
 import { MAP_CHANGED } from '../shared/messages';
-import { onChange, onClick, onDragEnd, onDragOver, onDragStart, onDrop, onHover, onHoverEnd } from './actions';
+import {
+  onChange,
+  onClick,
+  onDragEnd,
+  onDragOver,
+  onDragStart,
+  onDrop,
+  onHover,
+  onHoverEnd,
+} from './actions';
 import './render';
 import { clearRefreshPending, refresh, refreshPending, scheduleRefresh, store } from './store';
 

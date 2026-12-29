@@ -63,7 +63,8 @@ export function persistTabs() {
 }
 
 export const saveSettings = () => chrome.storage.local.set({ settings: runtime.settings });
-export const saveDesignSystem = () => chrome.storage.local.set({ designSystem: runtime.designSystem });
+export const saveDesignSystem = () =>
+  chrome.storage.local.set({ designSystem: runtime.designSystem });
 export const saveSharedLearned = () =>
   chrome.storage.local.set({ sharedLearned: runtime.sharedLearned });
 
@@ -116,7 +117,8 @@ export function overlaysOf(map: SiteMap, page: PageNode | undefined): PageNode[]
   if (!page) return [];
   return Object.values(map.pages)
     .filter(
-      (p) => p.kind === 'overlay' && (p.parentId === page.id || p.id.startsWith(`overlay|${page.id}|`)),
+      (p) =>
+        p.kind === 'overlay' && (p.parentId === page.id || p.id.startsWith(`overlay|${page.id}|`)),
     )
     .sort((a, b) => a.order - b.order);
 }
@@ -125,7 +127,11 @@ export function overlaysOf(map: SiteMap, page: PageNode | undefined): PageNode[]
 export function workingPage(map: SiteMap, state: TabState): PageNode | undefined {
   const page = findPageByUrl(map, state.url);
   const chosen = state.workingPageId ? map.pages[state.workingPageId] : undefined;
-  if (chosen && page && (chosen.id === page.id || overlaysOf(map, page).some((o) => o.id === chosen.id))) {
+  if (
+    chosen &&
+    page &&
+    (chosen.id === page.id || overlaysOf(map, page).some((o) => o.id === chosen.id))
+  ) {
     return chosen;
   }
   return page;

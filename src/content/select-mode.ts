@@ -109,7 +109,8 @@ export class SelectMode {
   private lastSuggestionJson = '';
 
   constructor(private send: Send) {
-    for (const type of SUPPRESSED_EVENTS) window.addEventListener(type, (e) => this.onPointer(e), true);
+    for (const type of SUPPRESSED_EVENTS)
+      window.addEventListener(type, (e) => this.onPointer(e), true);
     window.addEventListener('mousemove', (e) => this.onMove(e), true);
     window.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('scroll', () => this.schedule(), true);
@@ -198,7 +199,8 @@ export class SelectMode {
 
     for (const view of this.sync?.components ?? []) {
       const el = querySelectors(view.selectors);
-      const matches = !!el && similarity(signatureOfElement(el), view.signature) >= MIN_RESOLVE_SIMILARITY;
+      const matches =
+        !!el && similarity(signatureOfElement(el), view.signature) >= MIN_RESOLVE_SIMILARITY;
       if (el && matches) {
         this.resolved.set(view.id, el);
         this.resolvedIds.set(el, view.id);
@@ -265,7 +267,8 @@ export class SelectMode {
     if (!el.isConnected) return null;
     const r = boxOf(el);
     if (r.width < 2 || r.height < 2) return null;
-    if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) return null;
+    if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth)
+      return null;
     return { x: r.left, y: r.top, w: r.width, h: r.height, kind, label };
   }
 
@@ -275,7 +278,8 @@ export class SelectMode {
     const add = (box: Box | null) => box && boxes.push(box);
 
     for (const c of this.candidates) {
-      if (this.resolvedIds.has(c.el) || this.suggestionByEl.has(c.el) || c.el === this.hovered) continue;
+      if (this.resolvedIds.has(c.el) || this.suggestionByEl.has(c.el) || c.el === this.hovered)
+        continue;
       add(this.boxFor(c.el, 'candidate'));
     }
     for (const [id, el] of this.resolved) {
@@ -283,7 +287,12 @@ export class SelectMode {
       add(this.boxFor(el, id === this.highlightId ? 'highlight' : 'selected', name));
     }
     this.suggestions.forEach((s, index) => {
-      const kind = s.id === this.highlightId ? 'highlight' : index === this.focusIndex ? 'focus' : 'suggestion';
+      const kind =
+        s.id === this.highlightId
+          ? 'highlight'
+          : index === this.focusIndex
+            ? 'focus'
+            : 'suggestion';
       add(this.boxFor(s.el, kind, `${s.name}?`));
     });
 
@@ -292,7 +301,8 @@ export class SelectMode {
       for (const el of this.findSimilar(current)) add(this.boxFor(el, 'similar'));
     }
     if (current) add(this.boxFor(current, 'hover', 'Selected'));
-    else if (this.hovered) add(this.boxFor(this.hovered, 'hover', this.describeHover(this.hovered)));
+    else if (this.hovered)
+      add(this.boxFor(this.hovered, 'hover', this.describeHover(this.hovered)));
 
     this.overlay.draw(boxes);
     this.overlay.setHud(this.hudHtml());
@@ -313,7 +323,9 @@ export class SelectMode {
     }
     const named = this.resolved.size;
     const suggested = this.suggestions.length;
-    const flash = this.flashText ? `<br><span class="flash">${escapeHtml(this.flashText)}</span>` : '';
+    const flash = this.flashText
+      ? `<br><span class="flash">${escapeHtml(this.flashText)}</span>`
+      : '';
     const keys = suggested
       ? 'Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
       : 'Click an outline to name it';
@@ -404,7 +416,9 @@ export class SelectMode {
   private onKey(event: KeyboardEvent) {
     if (!this.active || this.target) return;
     if (this.overlay.isOwn(event.target)) return;
-    const typing = (event.target as Element | null)?.closest?.('input,textarea,select,[contenteditable]');
+    const typing = (event.target as Element | null)?.closest?.(
+      'input,textarea,select,[contenteditable]',
+    );
     if (typing || !this.suggestions.length) return;
 
     const count = this.suggestions.length;
@@ -454,7 +468,11 @@ export class SelectMode {
 
   private async accept(items: Suggested[]) {
     const drafts = items.map((s) => this.draftFor(s.el, s.name));
-    await this.save(drafts, 'suggestion', items.length === 1 ? `Saved "${items[0].name}"` : `Saved ${items.length} components`);
+    await this.save(
+      drafts,
+      'suggestion',
+      items.length === 1 ? `Saved "${items[0].name}"` : `Saved ${items.length} components`,
+    );
   }
 
   private reject(items: Suggested[]) {
@@ -467,7 +485,11 @@ export class SelectMode {
     this.focusIndex = -1;
     this.computeSuggestions();
     this.reportSuggestions();
-    this.flash(items.length === 1 ? `Won't suggest "${items[0].name}" here again` : `Rejected ${items.length}`);
+    this.flash(
+      items.length === 1
+        ? `Won't suggest "${items[0].name}" here again`
+        : `Rejected ${items.length}`,
+    );
   }
 
   // ---------------------------------------------------------------- the naming popover
@@ -623,7 +645,13 @@ export class SelectMode {
     const pool = new Set<Element>([...this.candidates.map((c) => c.el), ...siblings]);
     const result: Element[] = [];
     for (const other of pool) {
-      if (other === el || this.resolvedIds.has(other) || composedContains(other, el) || composedContains(el, other)) continue;
+      if (
+        other === el ||
+        this.resolvedIds.has(other) ||
+        composedContains(other, el) ||
+        composedContains(el, other)
+      )
+        continue;
       if (other.localName !== el.localName || !isVisible(other)) continue;
       if (similarity(signature, signatureOfElement(other)) >= SIMILAR_THRESHOLD) result.push(other);
       if (result.length >= 60) break;

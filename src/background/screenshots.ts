@@ -36,7 +36,10 @@ function queued<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /** Hides the overlay, captures the visible part of the tab, restores the overlay. */
-async function captureRaw(tabId: number, beforeCapture?: () => Promise<boolean>): Promise<string | null> {
+async function captureRaw(
+  tabId: number,
+  beforeCapture?: () => Promise<boolean>,
+): Promise<string | null> {
   const tab = await chrome.tabs.get(tabId);
   if (!tab.active || !tab.url) return null;
   if (beforeCapture && !(await beforeCapture())) return null;
@@ -84,7 +87,11 @@ export function capturePageShot(tabId: number, origin: string, pageId: string, r
     if (!dataUrl) return false;
     const bitmap = await toBitmap(dataUrl);
     const id = await store(
-      await drawScaled(bitmap, { x: 0, y: 0, w: bitmap.width, h: bitmap.height }, PAGE_SHOT_MAX_WIDTH),
+      await drawScaled(
+        bitmap,
+        { x: 0, y: 0, w: bitmap.width, h: bitmap.height },
+        PAGE_SHOT_MAX_WIDTH,
+      ),
     );
     const map = await getMap(origin);
     const page = map.pages[pageId];
@@ -116,8 +123,7 @@ export function captureComponentShot(tabId: number, origin: string, componentId:
     let measure: MeasureReply | undefined;
     const dataUrl = await captureRaw(tabId, async () => {
       measure = (await sendToTab(tabId, { type: 'measure', selectors: component.selectors })) as
-        | MeasureReply
-        | undefined;
+        MeasureReply | undefined;
       return !!measure;
     });
     if (!dataUrl || !measure) {
@@ -134,7 +140,8 @@ export function captureComponentShot(tabId: number, origin: string, componentId:
     const bottom = Math.min(viewport.h, rect.y + rect.h);
     if (right - left < 2 || bottom - top < 2) return false;
 
-    const clipped = rect.x < 0 || rect.y < 0 || rect.x + rect.w > viewport.w || rect.y + rect.h > viewport.h;
+    const clipped =
+      rect.x < 0 || rect.y < 0 || rect.x + rect.w > viewport.w || rect.y + rect.h > viewport.h;
     const id = await store(
       await drawScaled(
         bitmap,

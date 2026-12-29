@@ -18,8 +18,7 @@ import {
 } from './types';
 
 export type ImportResult =
-  | { ok: true; map: SiteMap; designSystem: DesignSystemComponent[] }
-  | { ok: false; error: string };
+  { ok: true; map: SiteMap; designSystem: DesignSystemComponent[] } | { ok: false; error: string };
 
 type Loose = Record<string, unknown>;
 
@@ -120,7 +119,8 @@ export function parseImport(raw: unknown, origin: string): ImportResult {
   const now = Date.now();
 
   if (isV1Map(raw)) {
-    if (raw.origin !== origin) return { ok: false, error: `The file is for ${raw.origin}, not ${origin}.` };
+    if (raw.origin !== origin)
+      return { ok: false, error: `The file is for ${raw.origin}, not ${origin}.` };
     return { ok: true, map: migrateV1(raw, now), designSystem: [] };
   }
 
@@ -144,12 +144,17 @@ export function parseImport(raw: unknown, origin: string): ImportResult {
  * Adds what is missing from `incoming` to `target`: pages and components that
  * are not there yet, unmapped names, new learned examples. Existing data wins.
  */
-export function mergeImported(target: SiteMap, incoming: SiteMap): { pages: number; components: number } {
+export function mergeImported(
+  target: SiteMap,
+  incoming: SiteMap,
+): { pages: number; components: number } {
   let pages = 0;
   let components = 0;
   const idMap = new Map<string, string>();
 
-  const sorted = Object.values(incoming.pages).sort((a, b) => depth(incoming, a.id) - depth(incoming, b.id));
+  const sorted = Object.values(incoming.pages).sort(
+    (a, b) => depth(incoming, a.id) - depth(incoming, b.id),
+  );
   for (const page of sorted) {
     if (target.pages[page.id]) continue;
     const parentId = page.parentId && target.pages[page.parentId] ? page.parentId : undefined;
@@ -174,7 +179,8 @@ export function mergeImported(target: SiteMap, incoming: SiteMap): { pages: numb
     if (!(name in target.mappings)) target.mappings[name] = id;
   }
   target.learned = unionExamples(target.learned, incoming.learned);
-  if (!target.rootId && incoming.rootId && target.pages[incoming.rootId]) target.rootId = incoming.rootId;
+  if (!target.rootId && incoming.rootId && target.pages[incoming.rootId])
+    target.rootId = incoming.rootId;
   target.schemaVersion = SCHEMA_VERSION;
   target.updatedAt = Date.now();
   return { pages, components };

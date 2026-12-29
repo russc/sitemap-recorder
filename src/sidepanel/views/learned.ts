@@ -5,7 +5,10 @@ import type { ViewContext } from './context';
 
 function describe(example: LearnedExample): string {
   const { tag, classes, host } = example.signature;
-  const cls = classes.slice(0, 3).map((c) => '.' + c).join('');
+  const cls = classes
+    .slice(0, 3)
+    .map((c) => '.' + c)
+    .join('');
   return `${tag}${cls}${host ? ' [angular]' : ''} ${example.signature.size}`;
 }
 

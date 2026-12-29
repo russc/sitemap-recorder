@@ -10,7 +10,8 @@ import { settingsView } from './settings';
 /** Options for choosing a parent page, indented by depth. */
 export function parentOptions({ map }: ViewContext, selected = '', blank = 'Top level'): string {
   const rows = flattenPages(map).map(({ page, depth }) => {
-    const label = '\u00a0\u00a0'.repeat(depth) + page.name + (page.kind === 'overlay' ? ' (overlay)' : '');
+    const label =
+      '\u00a0\u00a0'.repeat(depth) + page.name + (page.kind === 'overlay' ? ' (overlay)' : '');
     const mark = page.id === selected ? 'selected' : '';
     return `<option value="${esc(page.id)}" ${mark}>${esc(label)}</option>`;
   });

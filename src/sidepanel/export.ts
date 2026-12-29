@@ -2,10 +2,9 @@ import { strToU8, zipSync } from 'fflate';
 import viewerBundle from '../../build/viewer.bundle.txt';
 import exportTemplate from './export-page.html';
 import { getShotBlob } from '../shared/db';
-import { buildExportJson, ViewerData } from '../shared/export';
+import { buildExportJson, ShotFiles, ViewerData } from '../shared/export';
 import { hash } from '../shared/hash';
-import { nodeLabel } from '../shared/sitemap';
-import type { SiteMap } from '../shared/types';
+import type { DesignSystemComponent, SiteMap } from '../shared/types';
 
 function slug(s: string): string {
   return (
@@ -55,36 +54,49 @@ export interface BuiltExport {
   zip: Uint8Array;
 }
 
-export async function buildExport(map: SiteMap): Promise<BuiltExport> {
-  const files: Record<string, Uint8Array> = {};
-  const nodeFiles: Record<string, string> = {};
-  const clickFiles: Record<string, string> = {};
-  const thumbs: Record<string, string> = {};
+/** Adds one screenshot to the zip and to the thumbnails; returns without doing anything when it is missing. */
+async function addShot(
+  id: string,
+  shotId: string | undefined,
+  fileName: string,
+  thumbWidth: number,
+  out: { files: Record<string, Uint8Array>; names: ShotFiles; thumbs: Record<string, string> },
+) {
+  if (!shotId) return;
+  const blob = await getShotBlob(shotId);
+  if (!blob) return;
+  out.names[id] = fileName;
+  out.files[fileName] = new Uint8Array(await blob.arrayBuffer());
+  out.thumbs[id] = await thumbnail(blob, thumbWidth);
+}
 
-  for (const n of Object.values(map.nodes)) {
-    if (!n.shot) continue;
-    const blob = await getShotBlob(n.shot);
-    if (!blob) continue;
-    const name = `screenshots/${slug(n.kind === 'overlay' ? `${n.route}-${nodeLabel(n)}` : n.route)}-${hash(n.id).slice(0, 5)}.jpg`;
-    nodeFiles[n.id] = name;
-    files[name] = new Uint8Array(await blob.arrayBuffer());
-    thumbs[n.id] = await thumbnail(blob);
+export async function buildExport(
+  map: SiteMap,
+  designSystem: DesignSystemComponent[] = [],
+): Promise<BuiltExport> {
+  const out = {
+    files: {} as Record<string, Uint8Array>,
+    names: {} as ShotFiles,
+    thumbs: {} as Record<string, string>,
+  };
+
+  for (const page of Object.values(map.pages)) {
+    const name = `screenshots/pages/${slug(page.name)}-${hash(page.id).slice(0, 5)}.jpg`;
+    await addShot(page.id, page.shot, name, 640, out);
   }
-  for (const el of Object.values(map.elements)) {
-    if (!el.clickShot) continue;
-    const blob = await getShotBlob(el.clickShot);
-    if (!blob) continue;
-    const name = `screenshots/clicks/${slug(el.label || el.tag)}-${hash(el.id).slice(0, 6)}.jpg`;
-    clickFiles[el.id] = name;
-    files[name] = new Uint8Array(await blob.arrayBuffer());
+  for (const component of Object.values(map.components)) {
+    const page = map.pages[component.pageId];
+    const folder = slug(page?.name ?? 'page');
+    const name = `screenshots/components/${folder}/${slug(component.name)}-${hash(component.id).slice(0, 5)}.jpg`;
+    await addShot(component.id, component.shot, name, 360, out);
   }
 
   const exportedAt = new Date().toISOString();
-  const json = JSON.stringify(buildExportJson(map, nodeFiles, clickFiles), null, 2);
-  const html = buildHtml({ map, shots: thumbs, exportedAt });
-  files['sitemap.json'] = strToU8(json);
-  files['sitemap.html'] = strToU8(html);
-  return { html, json, zip: zipSync(files, { level: 0 }) };
+  const json = JSON.stringify(buildExportJson(map, designSystem, out.names), null, 2);
+  const html = buildHtml({ map, designSystem, shots: out.thumbs, exportedAt });
+  out.files['sitemap.json'] = strToU8(json);
+  out.files['sitemap.html'] = strToU8(html);
+  return { html, json, zip: zipSync(out.files, { level: 0 }) };
 }
 
 export function download(data: BlobPart | Uint8Array, filename: string, type: string) {

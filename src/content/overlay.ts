@@ -8,13 +8,7 @@ import css from './overlay.css';
 import { Popover } from './popover';
 
 export type BoxKind =
-  | 'candidate'
-  | 'hover'
-  | 'selected'
-  | 'suggestion'
-  | 'focus'
-  | 'similar'
-  | 'highlight';
+  'candidate' | 'hover' | 'selected' | 'suggestion' | 'focus' | 'similar' | 'highlight';
 
 export interface Box {
   x: number;
@@ -36,7 +30,8 @@ export class Overlay {
   constructor() {
     this.host = document.createElement('div');
     this.host.id = HEATMAP_HOST_ID;
-    this.host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
+    this.host.style.cssText =
+      'all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
     const root = this.host.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');

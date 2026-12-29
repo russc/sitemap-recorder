@@ -1,97 +1,84 @@
-import {
-  buildIndex,
-  elementStatus,
-  nodeCoverage,
-  nodeLabel,
-  siteCoverage,
-  unvisitedTargets,
-} from './sitemap';
-import { SCHEMA_VERSION, SHADOW_SEP, Selector, SiteMap } from './types';
-
-export interface PathStep {
-  from: string;
-  elementId: string;
-  label: string;
-  selectors: Selector[];
-  to: string;
-  outcome: string;
-}
-
-/** Shortest click path from the root to every reachable node (breadth first over recorded edges). */
-export function shortestPaths(map: SiteMap): Record<string, PathStep[]> {
-  const out: Record<string, PathStep[]> = {};
-  const root =
-    map.rootId && map.nodes[map.rootId]
-      ? map.rootId
-      : Object.values(map.nodes).find((n) => n.kind === 'page')?.id;
-  if (!root) return out;
-  const adj = new Map<string, PathStep[]>();
-  for (const e of Object.values(map.edges).sort((a, b) => a.firstSeen - b.firstSeen)) {
-    if (e.outcome === 'closesOverlay' || e.from === e.to) continue;
-    const el = map.elements[e.elementId];
-    const step: PathStep = {
-      from: e.from,
-      elementId: e.elementId,
-      label: el?.label ?? '',
-      selectors: el?.selectors ?? [],
-      to: e.to,
-      outcome: e.outcome,
-    };
-    const l = adj.get(e.from);
-    if (l) l.push(step);
-    else adj.set(e.from, [step]);
-  }
-  out[root] = [];
-  const q = [root];
-  while (q.length) {
-    const cur = q.shift()!;
-    for (const s of adj.get(cur) ?? []) {
-      if (out[s.to]) continue;
-      out[s.to] = [...out[cur], s];
-      q.push(s.to);
-    }
-  }
-  return out;
-}
-
 /**
- * The automation-friendly export. It is a superset of the internal SiteMap (so it can be re-imported
- * to merge into an existing map) with derived data that scripts need: coverage per node, the shortest
- * click path from the root, and the list of links whose targets were never visited.
+ * The automation-friendly export. It is a superset of the stored map (pages, components,
+ * mappings, learned examples), so it can be imported again, plus derived data that scripts
+ * need: the nested tree, paths, screenshot file names and the design-system catalog.
  */
+import { buildCatalog } from './map/catalog';
+import { childPages, pathTo } from './map/basics';
+import { ComponentTreeNode, componentTree, componentsOfPage } from './map/components';
+import { designSystemIdOf } from './map/mappings';
+import { DesignSystemComponent, SCHEMA_VERSION, SHADOW_SEP, SiteMap } from './types';
+
+/** Screenshot file names inside the zip, keyed by page or component id. */
+export type ShotFiles = Record<string, string>;
+
+export interface ViewerData {
+  map: SiteMap;
+  designSystem: DesignSystemComponent[];
+  /** page or component id -> data URL thumbnail */
+  shots: Record<string, string>;
+  exportedAt: string;
+}
+
 export function buildExportJson(
   map: SiteMap,
-  screenshotFiles: Record<string, string> = {},
-  clickFiles: Record<string, string> = {},
+  designSystem: DesignSystemComponent[],
+  files: ShotFiles = {},
 ) {
-  const idx = buildIndex(map);
-  const paths = shortestPaths(map);
-  const nodes: Record<string, unknown> = {};
-  for (const n of Object.values(map.nodes)) {
-    nodes[n.id] = {
-      ...n,
-      label: nodeLabel(n),
-      screenshot: screenshotFiles[n.id],
-      coverage: nodeCoverage(map, n.id, idx),
-      pathFromRoot: paths[n.id] ?? null,
+  const dsById = new Map(designSystem.map((c) => [c.id, c]));
+  const dsRef = (id: string | null) => {
+    const ds = id ? dsById.get(id) : undefined;
+    return ds ? { id: ds.id, name: ds.name, category: ds.category } : null;
+  };
+
+  const pages: Record<string, unknown> = {};
+  for (const page of Object.values(map.pages)) {
+    pages[page.id] = {
+      ...page,
+      path: pathTo(map, page.id).map((p) => p.name),
+      screenshot: files[page.id],
+      componentIds: componentsOfPage(map, page.id).map((c) => c.id),
     };
   }
-  const elements: Record<string, unknown> = {};
-  for (const el of Object.values(map.elements)) {
-    const { status, inherited } = elementStatus(el, idx);
-    elements[el.id] = {
-      ...el,
-      status,
-      statusInherited: inherited || undefined,
-      clickScreenshot: clickFiles[el.id],
-      leadsTo: (idx.edgesByElement.get(el.id) ?? []).map((e) => ({
-        edge: e.id,
-        to: e.to,
-        outcome: e.outcome,
-        hits: e.hits,
-      })),
+
+  const components: Record<string, unknown> = {};
+  for (const component of Object.values(map.components)) {
+    components[component.id] = {
+      ...component,
+      page: map.pages[component.pageId]?.name,
+      screenshot: files[component.id],
+      designSystem: dsRef(designSystemIdOf(map, component)),
     };
   }
+
+  const componentJson = (node: ComponentTreeNode): unknown => ({
+    id: node.component.id,
+    name: node.component.name,
+    tag: node.component.tag,
+    selectors: node.component.selectors,
+    designSystem: dsRef(designSystemIdOf(map, node.component)),
+    screenshot: files[node.component.id],
+    children: node.children.map(componentJson),
+  });
+
+  const pageJson = (id: string): unknown => {
+    const page = map.pages[id];
+    return {
+      id,
+      kind: page.kind,
+      name: page.name,
+      route: page.route,
+      url: page.url,
+      requiresAuth: page.requiresAuth,
+      screenshot: files[id],
+      components: componentTree(map, id).map(componentJson),
+      children: childPages(map, id).map((child) => pageJson(child.id)),
+    };
+  };
+
+  const catalog = buildCatalog(map, designSystem);
+  const mapped = Object.values(map.components).filter((c) => designSystemIdOf(map, c)).length;
+
   return {
     schemaVersion: SCHEMA_VERSION,
     kind: 'sitemap-recorder-export',
@@ -102,30 +89,35 @@ export function buildExportJson(
     notes: [
       "Selectors of type css/id/testid/href may contain ' >>> ' between shadow-DOM boundaries; Playwright's css engine pierces open shadow roots, so replace ' >>> ' with a space.",
       "Selectors of type text use Playwright's :has-text() syntax.",
-      'Dismiss every entry in `interrupts` (click interrupt.dismiss) before interacting with the page.',
-      'Nodes with requiresAuth need a logged-in session; nodes with auth are login pages.',
+      '`tree` is the page hierarchy as you arranged it; each page lists its components and each component its children.',
+      'Pages with requiresAuth need a logged-in session. Overlays are opened from their parent page.',
     ],
     rules: map.rules,
-    aliases: map.aliases ?? {},
     summary: {
-      nodes: Object.keys(map.nodes).length,
-      edges: Object.keys(map.edges).length,
-      elements: Object.keys(map.elements).length,
-      coverage: siteCoverage(map, idx),
+      pages: Object.keys(map.pages).length,
+      components: Object.keys(map.components).length,
+      mappedComponents: mapped,
+      unmappedComponents: Object.keys(map.components).length - mapped,
     },
-    nodes,
-    elements,
-    edges: map.edges,
-    interrupts: map.interrupts,
-    unvisitedLinks: unvisitedTargets(map),
+    tree: childPages(map, undefined).map((page) => pageJson(page.id)),
+    pages,
+    components,
+    mappings: map.mappings,
+    designSystem,
+    catalog: catalog.groups.map((group) => ({
+      designSystemId: group.designSystemId,
+      name: group.name,
+      category: group.category,
+      names: group.names,
+      instances: group.instances.map((i) => ({
+        componentId: i.componentId,
+        name: i.name,
+        pageId: i.pageId,
+        screenshot: files[i.componentId],
+      })),
+    })),
+    learned: map.learned,
     createdAt: map.createdAt,
     updatedAt: map.updatedAt,
   };
-}
-
-export interface ViewerData {
-  map: SiteMap;
-  /** node id -> data URL thumbnail */
-  shots: Record<string, string>;
-  exportedAt: string;
 }

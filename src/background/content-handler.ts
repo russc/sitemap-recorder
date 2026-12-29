@@ -25,7 +25,8 @@ export async function handleContent(
   const tabId = sender.tab?.id;
   if (tabId === undefined) return {};
 
-  if (msg.type === 'hello' || msg.type === 'pageChanged') return syncPage(tabId, msg.url, msg.title);
+  if (msg.type === 'hello' || msg.type === 'pageChanged')
+    return syncPage(tabId, msg.url, msg.title);
 
   const state = tabStates.get(tabId);
   if (!state) return {};

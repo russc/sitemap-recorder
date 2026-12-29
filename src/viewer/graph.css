@@ -19,9 +19,8 @@
   fill: #faf5ff;
 }
 
-.node.ghost .card {
-  fill: #f8fafc;
-  stroke-dasharray: 6 4;
+.node.component .card {
+  fill: #f0fdf4;
 }
 
 .node.sel .card {
@@ -105,45 +104,9 @@
   stroke-dasharray: 8 4;
 }
 
-.edge.implicit {
-  stroke: #94a3b8;
-  stroke-dasharray: 3 4;
-}
-
-/* ---- cross-links (edges that are not part of the spanning tree) ---- */
-
-.cross {
-  fill: none;
-  stroke: #2563eb;
+.edge.component {
+  stroke: #16a34a;
   stroke-width: 1.5;
-  stroke-dasharray: 6 4;
-  opacity: 0.75;
-}
-
-.cross.back {
-  stroke: #ea580c;
-  stroke-dasharray: 2 4;
-}
-
-.cross.ghostlink {
-  stroke: #94a3b8;
-}
-
-/* ---- edge labels ---- */
-
-.edge-label {
-  fill: #334155;
-  stroke: #f8fafc;
-  stroke-width: 4px;
-  stroke-linejoin: round;
-  paint-order: stroke;
-  font:
-    11px system-ui,
-    sans-serif;
-}
-
-.edge-label.cross-label {
-  fill: #1d4ed8;
 }
 
 /* ---- collapse / expand button ---- */

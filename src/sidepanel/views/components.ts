@@ -5,7 +5,11 @@ import { esc } from '../html';
 import { isOpen } from '../store';
 import type { ViewContext } from './context';
 
-function dsOptions(list: DesignSystemComponent[], selected: string | null | undefined, blank: string): string {
+function dsOptions(
+  list: DesignSystemComponent[],
+  selected: string | null | undefined,
+  blank: string,
+): string {
   const options = list
     .map((c) => {
       const label = c.category ? `${c.category} / ${c.name}` : c.name;
@@ -84,7 +88,9 @@ function catalogSection(ctx: ViewContext): string {
             ? `<select data-override="${esc(instance.componentId)}" title="Use a different design-system component for this one">
                  ${dsOptions(
                    state.designSystem,
-                   component.designSystemId === undefined ? undefined : designSystemIdOf(map, component),
+                   component.designSystemId === undefined
+                     ? undefined
+                     : designSystemIdOf(map, component),
                    'Same as its name',
                  )}
                </select>`

@@ -1,18 +1,8 @@
 /** Handles messages from the side panel: page and component edits, settings, import and export support. */
 import { deleteMapRecord, deleteShotBlob } from '../shared/db';
 import { mergeImported } from '../shared/import';
-import {
-  deleteExample,
-  moveExample,
-  renameExamples,
-  unionExamples,
-} from '../shared/learning';
-import {
-  PanelMsg,
-  PanelReply,
-  PanelState,
-  Settings,
-} from '../shared/messages';
+import { deleteExample, moveExample, renameExamples, unionExamples } from '../shared/learning';
+import { PanelMsg, PanelReply, PanelState, Settings } from '../shared/messages';
 import { originOf } from '../shared/normalize';
 import {
   addPage,
@@ -96,7 +86,10 @@ export async function panelState(tabId?: number): Promise<PanelState> {
   };
 }
 
-const ok = async (tabId?: number): Promise<PanelReply> => ({ ok: true, state: await panelState(tabId) });
+const ok = async (tabId?: number): Promise<PanelReply> => ({
+  ok: true,
+  state: await panelState(tabId),
+});
 const fail = (error: string): PanelReply => ({ ok: false, error });
 
 function deleteShots(ids: (string | undefined)[]) {
@@ -105,7 +98,8 @@ function deleteShots(ids: (string | undefined)[]) {
 
 /** After pages change, a tab may point at a working page that is gone. */
 function resetWorkingPages(origin: string) {
-  for (const state of tabStates.values()) if (state.origin === origin) state.workingPageId = undefined;
+  for (const state of tabStates.values())
+    if (state.origin === origin) state.workingPageId = undefined;
   persistTabs();
 }
 
@@ -232,7 +226,10 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       const map = await getMap(msg.origin);
       const current = tab?.url ? findPageByUrl(map, tab.url) : undefined;
       const page = map.pages[msg.id];
-      const here = current && page && (current.id === page.id || overlaysOf(map, current).some((o) => o.id === page.id));
+      const here =
+        current &&
+        page &&
+        (current.id === page.id || overlaysOf(map, current).some((o) => o.id === page.id));
       if (!tab?.id || !here) return fail('Open that page in the tab to re-capture it.');
       void capturePageShot(tab.id, msg.origin, msg.id, true);
       return ok(tab.id);
@@ -286,7 +283,8 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
 
     case 'panel:setOverride': {
       const map = await getMap(msg.origin);
-      if (!patchComponent(map, msg.id, { designSystemId: msg.designSystemId })) return fail('Unknown component.');
+      if (!patchComponent(map, msg.id, { designSystemId: msg.designSystemId }))
+        return fail('Unknown component.');
       await afterMutation(msg.origin);
       return ok();
     }
@@ -365,7 +363,8 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       maps.set(msg.origin, emptyMap(msg.origin));
       await deleteMapRecord(msg.origin);
       resetWorkingPages(msg.origin);
-      for (const state of tabStates.values()) if (state.origin === msg.origin) state.suggestions = [];
+      for (const state of tabStates.values())
+        if (state.origin === msg.origin) state.suggestions = [];
       await afterMutation(msg.origin);
       return ok();
     }
@@ -375,4 +374,3 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return { ok: true };
   }
 }
-

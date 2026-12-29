@@ -5,7 +5,7 @@
 import graphCss from './graph.css';
 import { redraw } from './graph';
 import { exportSvg } from './svg-export';
-import { collapsed, LayoutKind, map, options, ui } from './state';
+import { collapsed, LayoutKind, map, options, ui, ViewKind } from './state';
 import template from './viewer.html';
 import viewerCss from './viewer.css';
 import { centerOnNode, fitToView, setupZoom } from './zoom';
@@ -24,6 +24,12 @@ function mount() {
 function bindToolbar() {
   const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+  byId<HTMLSelectElement>('view').onchange = (event) => {
+    options.view = (event.target as HTMLSelectElement).value as ViewKind;
+    redraw();
+    if (options.view === 'mindmap') fitToView();
+  };
+
   byId<HTMLSelectElement>('layout').onchange = (event) => {
     options.layout = (event.target as HTMLSelectElement).value as LayoutKind;
     redraw();
@@ -31,17 +37,14 @@ function bindToolbar() {
   };
 
   const checkboxes = {
+    'opt-components': 'showComponents',
     'opt-overlays': 'showOverlays',
-    'opt-ghosts': 'showGhosts',
-    'opt-cross': 'showCrossLinks',
-    'opt-labels': 'showEdgeLabels',
   } as const;
   for (const [id, key] of Object.entries(checkboxes)) {
     byId<HTMLInputElement>(id).onchange = (event) => {
-      options[key as (typeof checkboxes)[keyof typeof checkboxes]] = (
-        event.target as HTMLInputElement
-      ).checked;
+      options[key] = (event.target as HTMLInputElement).checked;
       redraw();
+      fitToView();
     };
   }
 
@@ -77,6 +80,11 @@ function bindGraphClicks() {
     redraw();
   });
 
+  document.getElementById('catalog')!.addEventListener('click', (event) => {
+    ui.selected = (event.target as Element).closest<HTMLElement>('[data-id]')?.dataset.id ?? null;
+    redraw();
+  });
+
   // links inside the detail panel jump to another node
   document.getElementById('detail')!.addEventListener('click', (event) => {
     const link = (event.target as Element).closest<HTMLElement>('[data-goto]');
@@ -86,7 +94,7 @@ function bindGraphClicks() {
     ui.selected = link.dataset.goto!;
     collapsed.clear(); // make sure the target is not hidden inside a collapsed branch
     redraw();
-    centerOnNode(ui.selected);
+    if (options.view === 'mindmap') centerOnNode(ui.selected);
   });
 }
 

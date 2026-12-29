@@ -185,8 +185,18 @@ export type PanelMsg =
   | { type: 'panel:deleteComponent'; origin: string; id: string }
   | { type: 'panel:setParent'; origin: string; id: string; parentId: string | null }
   | { type: 'panel:recaptureComponent'; origin: string; id: string; tabId: number }
-  | { type: 'panel:setOverride'; origin: string; id: string; designSystemId: string | null | undefined }
-  | { type: 'panel:setMapping'; origin: string; name: string; designSystemId: string | null | undefined }
+  | {
+      type: 'panel:setOverride';
+      origin: string;
+      id: string;
+      designSystemId: string | null | undefined;
+    }
+  | {
+      type: 'panel:setMapping';
+      origin: string;
+      name: string;
+      designSystemId: string | null | undefined;
+    }
   | { type: 'panel:importDesignSystem'; text: string }
   | { type: 'panel:clearDesignSystem' }
   | { type: 'panel:deleteExample'; origin: string; id: string }

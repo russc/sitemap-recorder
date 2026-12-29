@@ -1,9 +1,9 @@
 /**
- * Shared, mutable viewer state: the exported data, derived indexes, and the
+ * Shared, mutable viewer state: the exported data, derived lists, and the
  * current UI options. Every module reads from here; `redraw` is wired up in index.ts.
  */
-import { shortestPaths, ViewerData } from '../shared/export';
-import { buildIndex, nodeLabel } from '../shared/sitemap';
+import type { ViewerData } from '../shared/export';
+import { buildCatalog, designSystemIdOf } from '../shared/sitemap';
 
 function loadData(): ViewerData {
   const el = document.getElementById('sitemap-data');
@@ -13,49 +13,58 @@ function loadData(): ViewerData {
 
 export const data = loadData();
 export const map = data.map;
-export const index = buildIndex(map);
-export const paths = shortestPaths(map);
+export const designSystem = data.designSystem ?? [];
+export const catalog = buildCatalog(map, designSystem);
 
 export type LayoutKind = 'horizontal' | 'radial';
+export type ViewKind = 'mindmap' | 'catalog';
 
 export const options = {
+  view: 'mindmap' as ViewKind,
   layout: 'horizontal' as LayoutKind,
   showOverlays: true,
-  showGhosts: true,
-  showCrossLinks: true,
-  showEdgeLabels: true,
+  showComponents: true,
 };
 
 /** Tree node ids whose children are currently hidden. */
 export const collapsed = new Set<string>();
 
 export const ui = {
-  /** id of the selected node (a node id, or "ghost|<route>"), if any */
+  /** id of the selected page or component, if any */
   selected: null as string | null,
   /** current search text */
   query: '',
 };
 
-/** Label for any id that may be a real node or a "ghost|<route>" placeholder. */
+/** Name of the page or component with this id. */
 export function labelFor(id: string): string {
-  const node = map.nodes[id];
-  return node ? nodeLabel(node) : id.replace(/^ghost\|/, '');
+  return map.pages[id]?.name ?? map.components[id]?.name ?? id;
 }
 
-/** Ids of nodes matching the current search, or null when there is no search. */
+export function designSystemNameOf(componentId: string): string | undefined {
+  const component = map.components[componentId];
+  const id = component ? designSystemIdOf(map, component) : null;
+  return designSystem.find((c) => c.id === id)?.name;
+}
+
+/** Ids of pages and components matching the current search, or null when there is no search. */
 export function searchMatches(): Set<string> | null {
   const query = ui.query.trim().toLowerCase();
   if (!query) return null;
 
   const matches = new Set<string>();
-  for (const node of Object.values(map.nodes)) {
-    const haystack = [nodeLabel(node), node.title, node.url, node.notes ?? ''];
-    if (haystack.some((text) => text.toLowerCase().includes(query))) matches.add(node.id);
+  for (const page of Object.values(map.pages)) {
+    const haystack = [page.name, page.title, page.url, page.notes ?? ''];
+    if (haystack.some((text) => text.toLowerCase().includes(query))) matches.add(page.id);
   }
-  for (const element of Object.values(map.elements)) {
-    if (`${element.label} ${element.href ?? ''}`.toLowerCase().includes(query)) {
-      matches.add(element.nodeId);
-    }
+  for (const component of Object.values(map.components)) {
+    const haystack = [
+      component.name,
+      component.tag,
+      component.text ?? '',
+      designSystemNameOf(component.id) ?? '',
+    ];
+    if (haystack.some((text) => text.toLowerCase().includes(query))) matches.add(component.id);
   }
   return matches;
 }

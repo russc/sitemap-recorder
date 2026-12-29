@@ -16,7 +16,9 @@ export async function sendToTab(tabId: number, msg: ToContentMsg) {
 /** Learned examples used for suggestions: this site's, plus the shared ones when sharing is on. */
 export async function examplesFor(origin: string) {
   const map = await getMap(origin);
-  return runtime.settings.shareLearning ? unionExamples(map.learned, runtime.sharedLearned) : map.learned;
+  return runtime.settings.shareLearning
+    ? unionExamples(map.learned, runtime.sharedLearned)
+    : map.learned;
 }
 
 export async function buildSync(state: TabState): Promise<ContentSync> {
