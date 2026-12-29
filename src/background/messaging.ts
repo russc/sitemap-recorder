@@ -25,6 +25,7 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
   const map = await getMap(state.origin);
   const page = workingPage(map, state);
   const { inspectAny, minConfidence, filters } = runtime.settings;
+  const summaries = nameSummaries(map);
   return {
     selecting: state.selecting,
     settings: { inspectAny, minConfidence, filters },
@@ -33,6 +34,9 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
       ? componentsOfPage(map, page.id).map((c) => ({
           id: c.id,
           name: c.name,
+          variant: c.variant,
+          container: c.container,
+          properties: c.properties,
           parentId: c.parentId,
           selectors: c.selectors,
           signature: c.signature,
@@ -40,7 +44,15 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
         }))
       : [],
     learned: await examplesFor(state.origin),
-    names: nameSummaries(map).map((n) => n.name),
+    names: summaries.map((n) => n.name),
+    variants: Object.fromEntries(
+      summaries.filter((n) => n.variants.length).map((n) => [n.key, n.variants]),
+    ),
+    propertyNames: [
+      ...new Set(
+        Object.values(map.components).flatMap((c) => (c.properties ?? []).map((p) => p.name)),
+      ),
+    ].sort(),
   };
 }
 

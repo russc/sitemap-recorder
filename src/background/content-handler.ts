@@ -4,11 +4,15 @@ import type { ContentMsg, ContentReply } from '../shared/messages';
 import { originOf } from '../shared/normalize';
 import {
   addComponent,
+  addProperty,
+  copyProperties,
   deleteComponent,
+  deleteProperty,
   patchComponent,
   renameComponent,
   routeFor,
   setParent,
+  setVariant,
 } from '../shared/sitemap';
 import { nameKey } from '../shared/types';
 import { deleteShotBlob } from '../shared/db';
@@ -49,10 +53,14 @@ export async function handleContent(
 
         if (result.created) {
           created.push(component.id);
-          await updateLearned(origin, (l) => recordAccepted(l, draft.signature, draft.name));
+          await updateLearned(origin, (l) =>
+            recordAccepted(l, draft.signature, draft.name, Date.now(), draft.variant),
+          );
         } else if (result.previousName && nameKey(result.previousName) !== nameKey(draft.name)) {
           const previous = result.previousName;
-          await updateLearned(origin, (l) => moveExample(l, draft.signature, previous, draft.name));
+          await updateLearned(origin, (l) =>
+            moveExample(l, draft.signature, previous, draft.name, Date.now(), draft.variant),
+          );
         }
       }
       await afterMutation(origin);
@@ -65,18 +73,50 @@ export async function handleContent(
       await afterMutation(origin);
       return {};
 
-    case 'component:rename': {
+    case 'component:update': {
       const map = await getMap(origin);
       const result = renameComponent(map, msg.id, msg.name);
       if (!result.ok) return { error: result.error };
       const { component, previousName } = result;
+      if (msg.variant !== undefined) setVariant(map, msg.id, msg.variant);
+      if (msg.container !== undefined)
+        patchComponent(map, msg.id, { container: msg.container || undefined });
       if (nameKey(previousName) !== nameKey(component.name)) {
         await updateLearned(origin, (l) =>
-          moveExample(l, component.signature, previousName, component.name),
+          moveExample(
+            l,
+            component.signature,
+            previousName,
+            component.name,
+            Date.now(),
+            component.variant,
+          ),
         );
       }
       await afterMutation(origin);
       return { sync: await buildSync(state) };
+    }
+
+    case 'property:add': {
+      const map = await getMap(origin);
+      const result = addProperty(map, msg.componentId, msg.property);
+      if (!result.ok) return { error: result.error };
+      await afterMutation(origin);
+      return { sync: await buildSync(state) };
+    }
+
+    case 'property:delete': {
+      const map = await getMap(origin);
+      deleteProperty(map, msg.componentId, msg.propertyId);
+      await afterMutation(origin);
+      return { sync: await buildSync(state) };
+    }
+
+    case 'property:apply': {
+      const map = await getMap(origin);
+      const changed = copyProperties(map, msg.fromId, msg.toIds);
+      await afterMutation(origin);
+      return { ids: changed, sync: await buildSync(state) };
     }
 
     case 'component:delete': {

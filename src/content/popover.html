@@ -3,12 +3,42 @@
   <div class="crumbs" title="Choose which level to select"></div>
   <input class="name" type="text" placeholder="Component name, e.g. Product Card" />
   <div class="names"></div>
+
+  <div class="component-only">
+    <input class="variant" type="text" placeholder="Variant (optional), e.g. Horizontal" />
+    <div class="variants"></div>
+    <div class="kind" role="radiogroup" aria-label="Kind of component">
+      <label>
+        <input type="radio" name="kind" value="single" checked />
+        Single component
+      </label>
+      <label>
+        <input type="radio" name="kind" value="container" />
+        Container
+      </label>
+    </div>
+  </div>
+
+  <label class="part-only part-type">
+    Type
+    <select class="ptype">
+      <option value="image">Image</option>
+      <option value="icon">Icon</option>
+      <option value="text">Text</option>
+      <option value="button">Button</option>
+      <option value="link">Link</option>
+      <option value="input">Input</option>
+      <option value="other">Other</option>
+    </select>
+  </label>
+
   <label class="similar" hidden>
     <input type="checkbox" checked />
     <span></span>
   </label>
   <div class="pop-actions">
     <button class="delete danger" type="button" hidden>Delete</button>
+    <button class="parts" type="button" hidden>Label parts</button>
     <span class="spacer"></span>
     <button class="cancel" type="button">Cancel</button>
     <button class="save primary" type="button">Save</button>

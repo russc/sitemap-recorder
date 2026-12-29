@@ -91,6 +91,19 @@
   background: rgba(22, 163, 74, 0.12);
 }
 
+/* parts (properties) of a single component */
+.box.part {
+  border: 1px dashed rgba(124, 58, 237, 0.7);
+  background: rgba(124, 58, 237, 0.05);
+}
+.box.labeled {
+  border: 2px solid #7c3aed;
+  background: rgba(124, 58, 237, 0.14);
+}
+.box.labeled .badge {
+  background: #7c3aed;
+}
+
 /* hovered from the side panel */
 .box.highlight {
   border: 3px solid #7c3aed;
@@ -176,14 +189,19 @@
   color: #1d4ed8;
   font-weight: 600;
 }
-.pop input.name {
+.pop input.name,
+.pop input.variant {
   width: 100%;
   padding: 7px 9px;
   border: 1px solid #9ca3af;
   border-radius: 6px;
   font-size: 13px;
 }
-.pop input.name:focus {
+.pop input.variant {
+  margin-top: 8px;
+}
+.pop input.name:focus,
+.pop input.variant:focus {
   outline: 2px solid #2563eb;
   border-color: transparent;
 }
@@ -201,6 +219,34 @@
   color: #1d4ed8;
   font-size: 12px;
   cursor: pointer;
+}
+.variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.kind {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.kind label,
+.part-type {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.part-type {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.part-type select {
+  padding: 4px 6px;
+  border: 1px solid #9ca3af;
+  border-radius: 6px;
+  font-size: 12px;
 }
 .similar {
   display: flex;
@@ -231,6 +277,10 @@
   border-color: #2563eb;
   background: #2563eb;
   color: #fff;
+}
+.pop-actions button.parts {
+  border-color: #7c3aed;
+  color: #6d28d9;
 }
 .pop-actions button.danger {
   border-color: #fecaca;

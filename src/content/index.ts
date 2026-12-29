@@ -74,6 +74,9 @@ function main() {
       case 'suggestion':
         select.actOnSuggestions(msg.action, msg.ids);
         break;
+      case 'parts':
+        select.labelParts(msg.id);
+        break;
       case 'highlight':
         select.highlight(msg.id);
         break;

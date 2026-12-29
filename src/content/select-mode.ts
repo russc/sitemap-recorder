@@ -33,13 +33,14 @@ import {
 } from './dom';
 import { signatureOfElement, textOfElement } from './features';
 import { Box, Overlay } from './overlay';
-
-type Send = (msg: ContentMsg) => Promise<ContentReply | undefined>;
+import { PartsMode, Send } from './parts-mode';
+import type { PopoverResult } from './popover';
 
 interface Suggested {
   id: string;
   el: Element;
   name: string;
+  variant?: string;
   confidence: Confidence;
   score: number;
   signature: Signature;
@@ -83,6 +84,15 @@ const escapeHtml = (text: string) =>
 
 export class SelectMode {
   private overlay = new Overlay();
+  private parts: PartsMode = new PartsMode({
+    overlay: this.overlay,
+    send: (msg) => this.send(msg),
+    sync: () => this.sync,
+    applyReply: (reply) => this.applyReply(reply),
+    flash: (text) => this.flash(text),
+    redraw: () => this.schedule(),
+    resolved: () => this.resolved,
+  });
   private sync: ContentSync | null = null;
   private active = false;
 
@@ -132,6 +142,7 @@ export class SelectMode {
     this.overlay.setEnabled(this.active);
     if (!this.active) {
       this.target = null;
+      this.parts.exit();
       this.suggestions = [];
       this.lastSuggestionJson = '';
       return;
@@ -142,6 +153,11 @@ export class SelectMode {
 
   rescan() {
     this.scheduleScan(0);
+  }
+
+  /** Start labelling the parts of an existing component (from the side panel). */
+  labelParts(id: string) {
+    this.parts.startFor(id);
   }
 
   highlight(id: string | null) {
@@ -187,6 +203,7 @@ export class SelectMode {
     this.resolveComponents();
     this.computeSuggestions();
     this.reportSuggestions();
+    this.parts.refresh();
     this.schedule();
   }
 
@@ -274,6 +291,11 @@ export class SelectMode {
 
   private render() {
     if (!this.active) return;
+    if (this.parts.active) {
+      this.overlay.draw(this.parts.boxes());
+      this.overlay.setHud(this.parts.hud() + this.flashHtml());
+      return;
+    }
     const boxes: Box[] = [];
     const add = (box: Box | null) => box && boxes.push(box);
 
@@ -323,9 +345,7 @@ export class SelectMode {
     }
     const named = this.resolved.size;
     const suggested = this.suggestions.length;
-    const flash = this.flashText
-      ? `<br><span class="flash">${escapeHtml(this.flashText)}</span>`
-      : '';
+    const flash = this.flashHtml();
     const keys = suggested
       ? 'Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
       : 'Click an outline to name it';
@@ -334,6 +354,10 @@ export class SelectMode {
       `${named} named &middot; ${suggested} suggested<br>` +
       `<span class="muted">${keys}<br>Shift+click uses the page normally</span>${flash}`
     );
+  }
+
+  private flashHtml(): string {
+    return this.flashText ? `<br><span class="flash">${escapeHtml(this.flashText)}</span>` : '';
   }
 
   private flash(text: string) {
@@ -369,6 +393,7 @@ export class SelectMode {
 
   private onMove(event: MouseEvent) {
     if (!this.active || this.target) return;
+    if (this.parts.active) return this.parts.move(event.composedPath());
     const picked = this.pick(event.composedPath());
     const el = picked?.el ?? null;
     if (el !== this.hovered) {
@@ -385,6 +410,7 @@ export class SelectMode {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type !== 'click' || mouse.button !== 0) return;
+    if (this.parts.active) return this.parts.click(event.composedPath());
 
     const picked = this.pick(event.composedPath());
     if (!picked) {
@@ -404,7 +430,7 @@ export class SelectMode {
       case 'selected':
         return this.openEdit(picked.id, picked.el);
       case 'suggestion':
-        if (mouse.altKey) return this.openNew(picked.el, picked.suggestion.name);
+        if (mouse.altKey) return this.openNew(picked.el, picked.suggestion);
         return this.accept([picked.suggestion]);
       default:
         return this.openNew(picked.el);
@@ -419,7 +445,15 @@ export class SelectMode {
     const typing = (event.target as Element | null)?.closest?.(
       'input,textarea,select,[contenteditable]',
     );
-    if (typing || !this.suggestions.length) return;
+    if (typing) return;
+    if (this.parts.active) {
+      if (this.parts.key(event)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
+    if (!this.suggestions.length) return;
 
     const count = this.suggestions.length;
     switch (event.key) {
@@ -467,7 +501,7 @@ export class SelectMode {
   }
 
   private async accept(items: Suggested[]) {
-    const drafts = items.map((s) => this.draftFor(s.el, s.name));
+    const drafts = items.map((s) => this.draftFor(s.el, s.name, s.variant ?? ''));
     await this.save(
       drafts,
       'suggestion',
@@ -512,17 +546,19 @@ export class SelectMode {
     return chain;
   }
 
-  private openNew(el: Element, presetName?: string) {
+  private openNew(el: Element, preset?: { name: string; variant?: string }) {
     this.target = { chain: this.ancestorChain(el), index: 0 };
-    this.showPopover(presetName ?? this.suggestionByEl.get(el)?.name ?? '');
+    const guess = preset ?? this.suggestionByEl.get(el);
+    this.showPopover(guess?.name ?? '', guess?.variant ?? '');
   }
 
   private openEdit(id: string, el: Element) {
     this.target = { chain: [el], index: 0, editId: id };
-    this.showPopover(this.sync?.components.find((c) => c.id === id)?.name ?? '');
+    const view = this.sync?.components.find((c) => c.id === id);
+    this.showPopover(view?.name ?? '', view?.variant ?? '', view?.container ?? false);
   }
 
-  private showPopover(name: string) {
+  private showPopover(name: string, variant = '', container = false) {
     const target = this.target!;
     const el = target.chain[target.index];
     const box = boxOf(el);
@@ -533,6 +569,10 @@ export class SelectMode {
       anchor: { x: box.left, y: box.top, w: box.width, h: box.height },
       name,
       names: this.sync?.names ?? [],
+      variant,
+      variants: this.sync?.variants ?? {},
+      container,
+      partType: 'text',
       crumbs: target.chain.map(crumbLabel),
       activeCrumb: target.index,
       similarCount: editing ? 0 : this.findSimilar(el).length,
@@ -551,8 +591,9 @@ export class SelectMode {
         this.previewSimilar = on;
         this.schedule();
       },
-      onSave: ({ name: chosenName, similar }) => void this.submit(chosenName, similar),
+      onSave: (result) => void this.submit(result),
       onDelete: editing ? () => void this.remove(target.editId!) : undefined,
+      onParts: editing && !container ? () => this.labelPartsOf(target.editId!, el) : undefined,
       onCancel: () => this.closePopover(),
     });
     this.schedule();
@@ -565,24 +606,42 @@ export class SelectMode {
     this.schedule();
   }
 
-  private async submit(name: string, similar: boolean) {
+  private async submit({ name, similar, variant, container }: PopoverResult) {
     const target = this.target;
     if (!target) return;
     if (target.editId) {
-      const reply = await this.send({ type: 'component:rename', id: target.editId, name });
+      const reply = await this.send({
+        type: 'component:update',
+        id: target.editId,
+        name,
+        variant,
+        container,
+      });
       this.closePopover();
       this.applyReply(reply);
-      this.flash(reply?.error ?? `Renamed to "${name}"`);
+      this.flash(reply?.error ?? `Saved "${name}"`);
       return;
     }
     const el = target.chain[target.index];
     const elements = [el, ...(similar ? this.findSimilar(el) : [])];
     this.closePopover();
-    await this.save(
-      elements.map((e) => this.draftFor(e, name)),
+    const reply = await this.save(
+      elements.map((e) => this.draftFor(e, name, variant, container)),
       'manual',
       elements.length === 1 ? `Saved "${name}"` : `Saved "${name}" on ${elements.length} elements`,
     );
+
+    // a single component gets its parts labelled right away
+    const ids = reply?.ids;
+    if (ids?.length && !container) {
+      const siblings = elements.slice(1).map((e, i) => ({ id: ids[i + 1], el: e }));
+      this.parts.start(ids[0], el, siblings);
+    }
+  }
+
+  private labelPartsOf(id: string, el: Element) {
+    this.closePopover();
+    this.parts.start(id, el);
   }
 
   private async remove(id: string) {
@@ -596,6 +655,7 @@ export class SelectMode {
     const reply = await this.send({ type: 'component:add', drafts, source });
     this.applyReply(reply);
     this.flash(reply?.error ?? success);
+    return reply;
   }
 
   private applyReply(reply?: ContentReply) {
@@ -604,7 +664,7 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- drafts and similar elements
 
-  private draftFor(el: Element, name: string): ComponentDraft {
+  private draftFor(el: Element, name: string, variant = '', container = false): ComponentDraft {
     const parent = this.innermostComponentAround(el);
     const adoptIds = [...this.resolved]
       .filter(([id, inner]) => {
@@ -617,6 +677,8 @@ export class SelectMode {
 
     return {
       name,
+      variant: variant || undefined,
+      container: container || undefined,
       tag: el.localName,
       selectors: buildSelectors(el, textOfElement(el).slice(0, 40)),
       signature: signatureOfElement(el),

@@ -8,6 +8,7 @@ import {
   addPage,
   applyRules,
   deleteComponent,
+  deleteProperty,
   deletePage,
   emptyMap,
   findPageByUrl,
@@ -16,6 +17,8 @@ import {
   patchComponent,
   renameComponent,
   renameName,
+  renameProperty,
+  setVariant,
   repointPage,
   setMapping,
   setParent,
@@ -244,7 +247,14 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       const { component, previousName } = result;
       if (nameKey(previousName) !== nameKey(component.name)) {
         await updateLearned(msg.origin, (l) =>
-          moveExample(l, component.signature, previousName, component.name),
+          moveExample(
+            l,
+            component.signature,
+            previousName,
+            component.name,
+            Date.now(),
+            component.variant,
+          ),
         );
       }
       await afterMutation(msg.origin);
@@ -265,6 +275,44 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       await afterMutation(msg.origin);
       return ok();
     }
+
+    case 'panel:setVariant': {
+      const map = await getMap(msg.origin);
+      if (!setVariant(map, msg.id, msg.variant)) return fail('Unknown component.');
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:setContainer': {
+      const map = await getMap(msg.origin);
+      if (!patchComponent(map, msg.id, { container: msg.container || undefined })) {
+        return fail('Unknown component.');
+      }
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:renameProperty': {
+      const map = await getMap(msg.origin);
+      const result = renameProperty(map, msg.id, msg.propertyId, {
+        name: msg.name,
+        type: msg.propertyType,
+      });
+      if (!result.ok) return fail(result.error);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:deleteProperty': {
+      const map = await getMap(msg.origin);
+      deleteProperty(map, msg.id, msg.propertyId);
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:labelParts':
+      void sendToTab(msg.tabId, { type: 'parts', id: msg.id });
+      return { ok: true };
 
     case 'panel:setParent': {
       const map = await getMap(msg.origin);

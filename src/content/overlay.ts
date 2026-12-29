@@ -8,7 +8,15 @@ import css from './overlay.css';
 import { Popover } from './popover';
 
 export type BoxKind =
-  'candidate' | 'hover' | 'selected' | 'suggestion' | 'focus' | 'similar' | 'highlight';
+  | 'candidate'
+  | 'hover'
+  | 'selected'
+  | 'suggestion'
+  | 'focus'
+  | 'similar'
+  | 'highlight'
+  | 'part'
+  | 'labeled';
 
 export interface Box {
   x: number;

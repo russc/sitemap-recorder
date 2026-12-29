@@ -4,12 +4,15 @@
  */
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
+import type { PropertyInput } from './map/properties';
 import type {
   ComponentInstance,
+  ComponentProperty,
   DesignSystemComponent,
   LearnedExample,
   PageKind,
   PageNode,
+  PropertyType,
   Rect,
   Rules,
   Selector,
@@ -55,6 +58,9 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface ComponentView {
   id: string;
   name: string;
+  variant?: string;
+  container?: boolean;
+  properties?: ComponentProperty[];
   parentId?: string;
   selectors: Selector[];
   signature: Signature;
@@ -72,12 +78,17 @@ export interface ContentSync {
   learned: LearnedExample[];
   /** every name in use, for autocomplete */
   names: string[];
+  /** variants already used, by name key, for autocomplete */
+  variants: Record<string, string[]>;
+  /** property names already used on any component, for autocomplete */
+  propertyNames: string[];
 }
 
 /** A guess shown in the panel; the content script owns the element. */
 export interface SuggestionItem {
   id: string;
   name: string;
+  variant?: string;
   confidence: Confidence;
   score: number;
   tag: string;
@@ -87,6 +98,8 @@ export interface SuggestionItem {
 /** What the content script sends to create a component. */
 export interface ComponentDraft {
   name: string;
+  variant?: string;
+  container?: boolean;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -113,7 +126,10 @@ export type ContentMsg =
   | { type: 'pageChanged'; url: string; title: string }
   | { type: 'component:add'; drafts: ComponentDraft[]; source: DraftSource }
   | { type: 'component:reject'; signature: Signature; name: string }
-  | { type: 'component:rename'; id: string; name: string }
+  | { type: 'component:update'; id: string; name: string; variant?: string; container?: boolean }
+  | { type: 'property:add'; componentId: string; property: PropertyInput }
+  | { type: 'property:delete'; componentId: string; propertyId: string }
+  | { type: 'property:apply'; fromId: string; toIds: string[] }
   | { type: 'component:delete'; id: string }
   | { type: 'component:stale'; stale: string[]; fresh: string[] }
   | { type: 'suggestions'; items: SuggestionItem[] };
@@ -133,6 +149,7 @@ export type ToContentMsg =
   | { type: 'prepareShot' }
   | { type: 'restoreShot' }
   | { type: 'rescan' }
+  | { type: 'parts'; id: string }
   | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
   | { type: 'highlight'; id: string | null };
 
@@ -183,6 +200,18 @@ export type PanelMsg =
   | { type: 'panel:renameComponent'; origin: string; id: string; name: string }
   | { type: 'panel:renameName'; origin: string; from: string; to: string }
   | { type: 'panel:deleteComponent'; origin: string; id: string }
+  | { type: 'panel:setVariant'; origin: string; id: string; variant: string }
+  | { type: 'panel:setContainer'; origin: string; id: string; container: boolean }
+  | {
+      type: 'panel:renameProperty';
+      origin: string;
+      id: string;
+      propertyId: string;
+      name?: string;
+      propertyType?: PropertyType;
+    }
+  | { type: 'panel:deleteProperty'; origin: string; id: string; propertyId: string }
+  | { type: 'panel:labelParts'; tabId: number; id: string }
   | { type: 'panel:setParent'; origin: string; id: string; parentId: string | null }
   | { type: 'panel:recaptureComponent'; origin: string; id: string; tabId: number }
   | {
