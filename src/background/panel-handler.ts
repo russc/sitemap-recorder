@@ -1,5 +1,5 @@
 /** Handles messages from the side panel: edits to the page's annotations, settings, export. */
-import { deleteDocRecord } from '../shared/db';
+import { deleteDocRecord, ensureCanvasMeta } from '../shared/db';
 import {
   deleteComponent,
   emptyDoc,
@@ -17,11 +17,14 @@ import {
   addPageToCanvas,
   changeCard,
   clearCanvas,
+  createCanvas,
   editNavigation,
   exportCanvas,
-  getCanvas,
+  getActiveCanvas,
   moveCardTo,
   openCanvas,
+  removeCanvas,
+  selectCanvas,
   setCanvasTitle,
 } from './canvas';
 import { updateLearned } from './learned';
@@ -60,7 +63,7 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     doc: null,
     suggestions: [],
     exporting: runtime.exporting,
-    canvas: summarize(await getCanvas()),
+    ...(await canvasPanelFields()),
   };
   if (!tab?.id || !tab.url || !origin || !/^https?:/.test(tab.url)) return base;
 
@@ -70,6 +73,16 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     selecting: state.selecting,
     doc: await getDoc(tab.url, tab.title ?? ''),
     suggestions: state.suggestions,
+  };
+}
+
+async function canvasPanelFields() {
+  const meta = await ensureCanvasMeta();
+  const { id, canvas } = await getActiveCanvas();
+  return {
+    activeCanvasId: id,
+    canvases: meta.list,
+    canvas: summarize(canvas, id),
   };
 }
 
@@ -258,6 +271,21 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       await clearCanvas();
       return ok();
 
+    case 'panel:canvasSelect': {
+      const reply = await selectCanvas(msg.id);
+      return reply.ok ? ok() : reply;
+    }
+
+    case 'panel:canvasNew': {
+      const reply = await createCanvas(msg.title);
+      return reply.ok ? ok() : reply;
+    }
+
+    case 'panel:canvasDelete': {
+      const reply = await removeCanvas(msg.id);
+      return reply.ok ? ok() : reply;
+    }
+
     case 'panel:canvasExport': {
       if (runtime.exporting) return fail('Another capture is already running.');
       try {
@@ -268,7 +296,7 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
     }
 
     case 'panel:canvasOpen':
-      await openCanvas();
+      await openCanvas(msg.canvasId, msg.cardId);
       return { ok: true };
   }
 }

@@ -86,8 +86,12 @@ export function emptyCanvas(title = DEFAULT_CANVAS_TITLE, now = Date.now()): Can
   return { title, cards: {}, nav: emptyNav(), updatedAt: now };
 }
 
-/** Key of a card's picture in the blob store. */
-export const shotKey = (cardId: string, platform: Platform) => `${cardId}|${platform}`;
+/** Key of a card's picture in the blob store (scoped to one canvas). */
+export const shotKey = (canvasId: string, cardId: string, platform: Platform) =>
+  `${canvasId}|${cardId}|${platform}`;
+
+/** Ids for stored canvases (record key in IndexedDB). */
+export const LEGACY_CANVAS_ID = 'main';
 
 let counter = 0;
 const newId = (prefix: string, now: number) =>
@@ -95,6 +99,9 @@ const newId = (prefix: string, now: number) =>
 
 export const cardList = (canvas: Canvas) =>
   Object.values(canvas.cards).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+
+export const newCanvasId = (now = Date.now()) =>
+  newId('cv', now);
 
 // ---------------------------------------------------------------- card geometry
 
@@ -401,7 +408,14 @@ export interface CardSummary {
   mobile?: VersionSummary;
 }
 
+export interface CanvasListEntry {
+  id: string;
+  title: string;
+  updatedAt: number;
+}
+
 export interface CanvasSummary {
+  id: string;
   title: string;
   nav: Nav;
   cards: CardSummary[];
@@ -410,8 +424,9 @@ export interface CanvasSummary {
 const summaryOf = (v?: PageVersion): VersionSummary | undefined =>
   v && { url: v.url, title: v.title, capturedAt: v.capturedAt, place: v.place };
 
-export function summarize(canvas: Canvas): CanvasSummary {
+export function summarize(canvas: Canvas, id: string): CanvasSummary {
   return {
+    id,
     title: canvas.title,
     nav: canvas.nav,
     cards: cardList(canvas).map((c) => ({

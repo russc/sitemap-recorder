@@ -163,8 +163,25 @@ export function canvasCardsView(ctx: ViewContext): string {
     ? `<div class="list">${canvas.cards.map((c) => cardRow(ctx, c)).join('')}</div>`
     : '<div class="hint"><p>No cards yet. Mark a page, then use "Add to canvas".</p></div>';
 
+  const options = ctx.state.canvases
+    .map(
+      (c) =>
+        `<option value="${esc(c.id)}" ${c.id === ctx.state.activeCanvasId ? 'selected' : ''}>${esc(c.title)}</option>`,
+    )
+    .join('');
+  const canDelete = ctx.state.canvases.length > 1;
+
   return `
     <div class="tabpage">
+      <div class="field">
+        <label class="muted small" for="canvas-picker">Canvas</label>
+        <div class="row-between gap">
+          <select id="canvas-picker" class="grow" data-canvas-select>${options}</select>
+          <button class="small" data-act="canvas-new" type="button">New</button>
+          <button class="small danger" data-act="canvas-drop" type="button" ${canDelete ? '' : 'disabled'}
+                  title="Remove this canvas">Delete</button>
+        </div>
+      </div>
       <div class="field">
         <label class="muted small" for="canvas-name">Canvas title</label>
         <input id="canvas-name" type="text" data-canvas-title value="${esc(canvas.title)}">

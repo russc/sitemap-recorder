@@ -12,11 +12,11 @@ describe('card links', () => {
 
   it('builds a link to a card on the same canvas', () => {
     expect(cardHash('c1')).toBe('#card=c1');
-    expect(cardUrl('file:///tmp/export/index.html', 'c1')).toBe(
-      'file:///tmp/export/index.html#card=c1',
+    expect(cardUrl('file:///tmp/export/index.html', 'main', 'c1')).toBe(
+      'file:///tmp/export/index.html?c=main#card=c1',
     );
-    expect(cardUrl('chrome-extension://abc/canvas.html#card=old', 'c2')).toBe(
-      'chrome-extension://abc/canvas.html#card=c2',
+    expect(cardUrl('chrome-extension://abc/canvas.html#card=old', 'cv1', 'c2')).toBe(
+      'chrome-extension://abc/canvas.html?c=cv1#card=c2',
     );
   });
 });

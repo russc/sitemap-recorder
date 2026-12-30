@@ -304,6 +304,11 @@ label.row,
   gap: 6px;
 }
 
+.row-between.gap .grow {
+  flex: 1;
+  min-width: 0;
+}
+
 .small {
   font-size: 11px;
 }

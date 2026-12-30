@@ -16,10 +16,11 @@ export function cardIdFromHash(hash: string): string | null {
 
 export const cardHash = (id: string) => `#${PREFIX}${encodeURIComponent(id)}`;
 
-/** The address of this canvas, pointed at one card. */
-export function cardUrl(href: string, id: string): string {
+/** The address of this canvas, pointed at one card (`?c=` when not the default viewer URL). */
+export function cardUrl(href: string, canvasId: string, cardId: string): string {
   const url = new URL(href);
-  url.hash = `${PREFIX}${encodeURIComponent(id)}`;
+  if (canvasId) url.searchParams.set('c', canvasId);
+  url.hash = `${PREFIX}${encodeURIComponent(cardId)}`;
   return url.href;
 }
 

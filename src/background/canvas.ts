@@ -1,12 +1,17 @@
 /** The canvas: loading and saving it, filing pages on it, exporting it. */
 import {
-  clearCanvasRecord,
-  clearShots,
+  addCanvasMetaEntry,
+  deleteCanvasRecord,
+  deleteShotsForCanvas,
   deleteShot,
+  ensureCanvasMeta,
   getCanvasRecord,
   getShot,
   putCanvasRecord,
   putShot,
+  removeCanvasMetaEntry,
+  setActiveCanvasId,
+  touchCanvasMeta,
 } from '../shared/db';
 import {
   Canvas,
@@ -21,6 +26,7 @@ import {
   emptyCanvas,
   moveCard,
   navTitles,
+  newCanvasId,
   renameCard,
   setPlace,
   setVersion,
@@ -34,22 +40,68 @@ import viewerCss from '../viewer/viewer.css';
 import { capturePage } from './export';
 import { broadcast } from './messaging';
 
+let cacheId: string | null = null;
 let cache: Canvas | null = null;
 
-export async function getCanvas(): Promise<Canvas> {
-  cache ??= (await getCanvasRecord()) ?? emptyCanvas();
-  return cache;
+const invalidate = () => {
+  cache = null;
+  cacheId = null;
+};
+
+export async function getActiveCanvas(): Promise<{ id: string; canvas: Canvas }> {
+  const meta = await ensureCanvasMeta();
+  if (cacheId !== meta.activeId || !cache) {
+    cacheId = meta.activeId;
+    cache = (await getCanvasRecord(meta.activeId)) ?? emptyCanvas();
+  }
+  return { id: cacheId, canvas: cache };
 }
 
-const save = async (canvas: Canvas) => putCanvasRecord(canvas);
+/** @deprecated use getActiveCanvas */
+export async function getCanvas(): Promise<Canvas> {
+  return (await getActiveCanvas()).canvas;
+}
 
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
+const save = async (id: string, canvas: Canvas) => {
+  await putCanvasRecord(id, canvas);
+  await touchCanvasMeta(id, canvas.title, canvas.updatedAt);
+  cache = canvas;
+  cacheId = id;
 };
+
+// ---------------------------------------------------------------- switching
+
+export async function selectCanvas(id: string): Promise<PanelReply> {
+  await setActiveCanvasId(id);
+  invalidate();
+  broadcast();
+  return { ok: true };
+}
+
+export async function createCanvas(title?: string): Promise<PanelReply> {
+  const meta = await ensureCanvasMeta();
+  const now = Date.now();
+  const id = newCanvasId(now);
+  const canvas = emptyCanvas(title?.trim() || `Canvas ${meta.list.length + 1}`, now);
+  await putCanvasRecord(id, canvas);
+  await addCanvasMetaEntry(id, canvas.title, now);
+  await setActiveCanvasId(id);
+  invalidate();
+  broadcast();
+  return { ok: true };
+}
+
+export async function removeCanvas(id: string): Promise<PanelReply> {
+  const meta = await ensureCanvasMeta();
+  if (meta.list.length <= 1) return { ok: false, error: 'Keep at least one canvas.' };
+  if (!meta.list.some((e) => e.id === id)) return { ok: false, error: 'Unknown canvas.' };
+  await deleteShotsForCanvas(id);
+  await deleteCanvasRecord(id);
+  await removeCanvasMetaEntry(id);
+  invalidate();
+  broadcast();
+  return { ok: true };
+}
 
 // ---------------------------------------------------------------- filing pages
 
@@ -57,7 +109,7 @@ type AddMsg = Extract<PanelMsg, { type: 'panel:canvasAdd' }>;
 
 /** Captures the active page with its marks and files it on the chosen card and platform. */
 export async function addPageToCanvas(tab: chrome.tabs.Tab, msg: AddMsg): Promise<PanelReply> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   const existing = msg.cardId ? canvas.cards[msg.cardId] : undefined;
   if (msg.cardId && !existing) return { ok: false, error: 'That card no longer exists.' };
   if (!existing && !msg.newCard?.title.trim()) return { ok: false, error: 'Give the card a name.' };
@@ -93,22 +145,29 @@ export async function addPageToCanvas(tab: chrome.tabs.Tab, msg: AddMsg): Promis
     height: capture.height,
     scale: capture.scale,
     marks: capture.marks,
-    // adding the page again keeps its place in the navigation unless a new one is chosen
     place: msg.place ?? current?.place,
   });
   if (!result.ok) return { ok: false, error: result.error };
-  await putShot(shotKey(card.id, msg.platform), capture.png);
-  await save(canvas);
+  await putShot(shotKey(canvasId, card.id, msg.platform), capture.png);
+  await save(canvasId, canvas);
   broadcast();
   return { ok: true, cardId: card.id };
 }
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
 
 // ---------------------------------------------------------------- editing
 
 export async function changeCard(
   msg: Extract<PanelMsg, { type: 'panel:canvasCard' }>,
 ): Promise<PanelReply> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   const { change } = msg;
   if (!canvas.cards[msg.id]) return { ok: false, error: 'Unknown card.' };
 
@@ -121,52 +180,54 @@ export async function changeCard(
     if (!result.ok) return { ok: false, error: result.error };
   } else if ('clearPlatform' in change) {
     if (clearVersion(canvas, msg.id, change.clearPlatform)) {
-      await deleteShot(shotKey(msg.id, change.clearPlatform));
+      await deleteShot(shotKey(canvasId, msg.id, change.clearPlatform));
     }
   } else {
     const removed = deleteCard(canvas, msg.id);
-    if (removed) for (const platform of PLATFORMS) await deleteShot(shotKey(removed.id, platform));
+    if (removed) {
+      for (const platform of PLATFORMS) await deleteShot(shotKey(canvasId, removed.id, platform));
+    }
   }
-  await save(canvas);
+  await save(canvasId, canvas);
   broadcast();
   return { ok: true };
 }
 
-/** A card was dropped somewhere else. Nobody else needs to redraw for that, so no broadcast. */
 export async function moveCardTo(id: string, x: number, y: number): Promise<PanelReply> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   if (!moveCard(canvas, id, x, y)) return { ok: false, error: 'Unknown card.' };
-  await save(canvas);
+  await save(canvasId, canvas);
   return { ok: true };
 }
 
 export async function editNavigation(
   msg: Extract<PanelMsg, { type: 'panel:nav' }>,
 ): Promise<PanelReply> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   const result = editNav(canvas, msg.platform, msg.op);
   if (!result.ok) return { ok: false, error: result.error };
-  await save(canvas);
+  await save(canvasId, canvas);
   broadcast();
   return { ok: true };
 }
 
 export async function setCanvasTitle(title: string): Promise<PanelReply> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   canvas.title = title.trim() || emptyCanvas().title;
   canvas.updatedAt = Date.now();
-  await save(canvas);
+  await save(canvasId, canvas);
   broadcast();
   return { ok: true };
 }
 
-/** Removes every card and picture. The navigation stays: it is a setting. */
+/** Removes every card and picture on the active canvas. Its navigation tabs stay. */
 export async function clearCanvas(): Promise<PanelReply> {
-  const canvas = await getCanvas();
-  cache = { ...emptyCanvas(), nav: canvas.nav };
-  await clearCanvasRecord();
-  await clearShots();
-  await save(cache);
+  const { id: canvasId, canvas } = await getActiveCanvas();
+  const nav = canvas.nav;
+  const next = { ...emptyCanvas(canvas.title), nav };
+  await deleteShotsForCanvas(canvasId);
+  cache = next;
+  await save(canvasId, next);
   broadcast();
   return { ok: true };
 }
@@ -192,10 +253,8 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 const textUrl = (type: string, text: string) =>
   `data:${type};charset=utf-8,${encodeURIComponent(text)}`;
 
-/** `<` is escaped so that data cannot end the script element it sits in. */
 const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
-/** The canvas as one HTML file: the viewer, its styles and the data, nothing to load. */
 export function buildCanvasHtml(data: ViewerData): string {
   const script = viewerBundle.replace(/<\/script/gi, '<\\/script');
   const title = data.title.replace(/[<&>"]/g, '');
@@ -210,7 +269,7 @@ export function buildCanvasHtml(data: ViewerData): string {
 }
 
 export async function exportCanvas(returnData = false): Promise<CanvasExportResult> {
-  const canvas = await getCanvas();
+  const { id: canvasId, canvas } = await getActiveCanvas();
   const cards = cardList(canvas);
   if (!cards.some((c) => c.web || c.mobile)) {
     throw new Error('Add at least one page to the canvas first.');
@@ -237,7 +296,7 @@ export async function exportCanvas(returnData = false): Promise<CanvasExportResu
     for (const platform of PLATFORMS) {
       const version = card[platform];
       if (!version) continue;
-      const blob = await getShot(shotKey(card.id, platform));
+      const blob = await getShot(shotKey(canvasId, card.id, platform));
       const file = `images/${card.id}-${platform}.png`;
       const url = blob ? await blobToDataUrl(blob) : '';
       if (blob) {
@@ -296,8 +355,12 @@ export async function exportCanvas(returnData = false): Promise<CanvasExportResu
   };
 }
 
-export const openCanvas = (cardId?: string) =>
+export const openCanvas = (canvasId?: string, cardId?: string) => {
+  const params = new URLSearchParams();
+  if (canvasId) params.set('c', canvasId);
+  const q = params.toString();
+  const hash = cardId ? `#card=${encodeURIComponent(cardId)}` : '';
   chrome.tabs.create({
-    url:
-      chrome.runtime.getURL('canvas.html') + (cardId ? `#card=${encodeURIComponent(cardId)}` : ''),
+    url: chrome.runtime.getURL('canvas.html') + (q ? `?${q}` : '') + hash,
   });
+};

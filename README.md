@@ -33,7 +33,7 @@ npm run build        # writes the extension to dist/
 3. **Suggestions.** After you marked a few elements, look-alikes are found and outlined with dashed amber boxes, a `Name?` label and the icon of the kind they would get. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects, or accept and reject them in the panel. Nothing is saved until you accept it.
 4. **Set up the navigation (once).** On the **Settings** tab, add the tabs of the **web** navigation and of the **mobile** navigation. They differ, so each has its own list: top-level tabs, each with optional secondary items. Rename, reorder (↑ ↓) or remove them; pages that sat in a removed tab lose that place.
 5. **Add to the canvas.** On the **Add to canvas** tab, choose **Web** or **Mobile**, choose an existing card or create a new one (give it a name), choose the page's **place in that navigation** and press **Add page**. The page is scrolled from top to bottom and stitched together, the marks are drawn on it, and the picture and a copy of the marks are kept on the card. A page is a snapshot: marking more later does not change it. Add the page again to replace it (you are asked first when the card has another page there; adding the same page again keeps its place unless you choose a new one). A new card appears beside the newest one; move it wherever you like.
-6. **Manage the cards.** The **Canvas** tab lists the cards. Rename them, change a page's place in its navigation, remove a page with its ✕, delete a card, or give the canvas a title. **Clear canvas** removes the cards and pictures (the navigation stays).
+6. **Manage the cards.** The **Canvas** tab lists the cards. Use the **Canvas** dropdown to switch boards, **New** to start another, or **Delete** to remove one (you always keep at least one). Rename cards, change a page's place in its navigation, remove a page with its ✕, delete a card, or give the canvas a title. **Clear canvas** removes the cards and pictures on the active canvas (its navigation tabs stay).
 7. **See and export it.** **Open canvas** shows the canvas in a tab; **Export canvas** (or `Alt+Shift+S`) saves a folder to Downloads (see below).
 
 Marks belong to the page's address (origin, path, and any query parameters that are not tracking parameters; a fragment only counts for `#/` routes). Opening the same page again shows the same marks. **Clear this page** removes them.
@@ -124,7 +124,7 @@ A component is found again by its stored selectors (a CSS path that pierces shad
 ## Limits
 
 - Adding a page works on the active tab of the focused window. The panel has to stay on that tab, and the screen is captured about twice a second, so a long page takes a few seconds.
-- There is one canvas. Export it (and clear it) before starting another.
+- Each canvas has its own cards, pictures and web/mobile navigation. Switch canvases on the **Canvas** tab.
 - Fixed elements inside closed shadow roots, and content that loads only while scrolling after the first pass, may look different in the picture.
 - Cross-origin iframes are not inspected or captured separately.
 - Closed shadow roots can only be seen after enabling **Force open shadow roots** in the settings (reload the page afterwards).

@@ -1,11 +1,6 @@
 /** What the canvas shows, and where it gets it from. */
-import { getCanvasRecord, getShot } from '../shared/db';
+import { ensureCanvasMeta, getCanvasRecord, getShot } from '../shared/db';
 import { Nav, PLATFORMS, PageVersion, cardList, emptyCanvas, shotKey } from '../shared/canvas';
-
-/** A page with its picture (a data URL in an exported file, a blob URL in the extension). */
-export interface ViewerVersion extends PageVersion {
-  image: string;
-}
 
 export interface ViewerCard {
   id: string;
@@ -13,8 +8,8 @@ export interface ViewerCard {
   createdAt: number;
   x: number;
   y: number;
-  web?: ViewerVersion;
-  mobile?: ViewerVersion;
+  web?: PageVersion & { image: string };
+  mobile?: PageVersion & { image: string };
 }
 
 export interface ViewerData {
@@ -24,22 +19,27 @@ export interface ViewerData {
   cards: ViewerCard[];
 }
 
-/** Data embedded in an exported file, if this is one. */
-export function embeddedData(): ViewerData | null {
+function embeddedData(): ViewerData | null {
   const el = document.getElementById('canvas-data');
-  return el?.textContent ? (JSON.parse(el.textContent) as ViewerData) : null;
+  if (!el?.textContent) return null;
+  return JSON.parse(el.textContent) as ViewerData;
 }
 
-let urls: string[] = [];
+/** Reads `?c=<canvasId>`; falls back to the active canvas from storage. */
+async function canvasIdFromUrl(): Promise<string> {
+  const param = new URLSearchParams(location.search).get('c');
+  if (param) return param;
+  const meta = await ensureCanvasMeta();
+  return meta.activeId;
+}
 
-/** The canvas kept by the extension, with its pictures as blob URLs. */
+/** A canvas kept by the extension, with its pictures as blob URLs. */
 export async function storedData(): Promise<ViewerData> {
-  for (const url of urls) URL.revokeObjectURL(url);
-  urls = [];
-  const canvas = (await getCanvasRecord()) ?? emptyCanvas();
+  const canvasId = await canvasIdFromUrl();
+  const canvas = (await getCanvasRecord(canvasId)) ?? emptyCanvas();
   const cards: ViewerCard[] = [];
   for (const card of cardList(canvas)) {
-    const out: ViewerCard = {
+    const row: ViewerCard = {
       id: card.id,
       title: card.title,
       createdAt: card.createdAt,
@@ -49,12 +49,15 @@ export async function storedData(): Promise<ViewerData> {
     for (const platform of PLATFORMS) {
       const version = card[platform];
       if (!version) continue;
-      const blob = await getShot(shotKey(card.id, platform));
-      const image = blob ? URL.createObjectURL(blob) : '';
-      if (image) urls.push(image);
-      out[platform] = { ...version, image };
+      const blob = await getShot(shotKey(canvasId, card.id, platform));
+      row[platform] = {
+        ...version,
+        image: blob ? URL.createObjectURL(blob) : '',
+      };
     }
-    cards.push(out);
+    cards.push(row);
   }
   return { title: canvas.title, nav: canvas.nav, cards };
 }
+
+export { embeddedData };

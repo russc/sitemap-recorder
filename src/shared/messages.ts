@@ -2,7 +2,7 @@
  * Everything that travels between the three parts of the extension:
  * content script <-> service worker <-> side panel.
  */
-import type { CanvasSummary, NavOp, NavPlace, Platform } from './canvas';
+import type { CanvasListEntry, CanvasSummary, NavOp, NavPlace, Platform } from './canvas';
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
 import type {
@@ -149,7 +149,9 @@ export interface PanelState {
   suggestions: SuggestionItem[];
   /** a page is being captured or the canvas is being exported */
   exporting: boolean;
-  /** the information architecture (no marks, no pictures) */
+  /** the active canvas (no marks, no pictures) */
+  activeCanvasId: string;
+  canvases: CanvasListEntry[];
   canvas: CanvasSummary;
 }
 
@@ -195,10 +197,13 @@ export type PanelMsg =
   | { type: 'panel:nav'; platform: Platform; op: NavOp }
   | { type: 'panel:canvasTitle'; title: string }
   | { type: 'panel:canvasClear' }
+  | { type: 'panel:canvasSelect'; id: string }
+  | { type: 'panel:canvasNew'; title?: string }
+  | { type: 'panel:canvasDelete'; id: string }
   /** save the canvas as a page, a JSON file and the pictures */
   | { type: 'panel:canvasExport'; returnData?: boolean }
   /** open the canvas in a tab */
-  | { type: 'panel:canvasOpen' };
+  | { type: 'panel:canvasOpen'; canvasId?: string; cardId?: string };
 
 export interface CanvasExportResult {
   /** folder in Downloads that holds the files */

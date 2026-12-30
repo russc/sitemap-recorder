@@ -132,7 +132,8 @@ function render(ctx: Context, world: HTMLElement) {
     link.addEventListener('pointerdown', (event) => event.stopPropagation());
     link.addEventListener('click', (event) => {
       event.stopPropagation();
-      const url = cardUrl(location.href, card.id);
+      const canvasId = new URLSearchParams(location.search).get('c') ?? '';
+      const url = cardUrl(location.href, canvasId, card.id);
       void copyText(url).then((copied) => {
         link.querySelector('span')!.textContent = copied ? 'Copied' : 'Copy failed';
         setTimeout(() => (link.querySelector('span')!.textContent = 'Link'), 1600);

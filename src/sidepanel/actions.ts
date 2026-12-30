@@ -3,19 +3,22 @@ import { PLATFORM_LABEL, Platform } from '../shared/canvas';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
 import { PanelTab, call, refresh, store, toast } from './store';
+import { cardUrl } from '../viewer/link';
 import { parsePlace } from './views/canvas';
 
 // ---------------------------------------------------------------- clicks
 
 export async function onClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  const tab = store.state?.tab;
-  const doc = store.state?.doc;
-  if (!button || !tab || !store.state || !doc || button.hasAttribute('disabled')) return;
-
+  if (!button || !store.state || button.hasAttribute('disabled')) return;
+  const tab = store.state.tab;
+  const doc = store.state.doc;
   const act = button.dataset.act!;
+  const canvasOnly = act === 'canvas-new' || act === 'canvas-drop' || act === 'canvas-open';
+  if ((!tab || !doc) && !canvasOnly) return;
+
   const id = button.dataset.id ?? '';
-  const key = doc.key;
+  const key = doc?.key ?? '';
 
   switch (act) {
     case 'tab':
@@ -87,14 +90,35 @@ export async function onClick(event: MouseEvent) {
     }
 
     case 'canvas-open':
-      await call({ type: 'panel:canvasOpen' });
+      await call({
+        type: 'panel:canvasOpen',
+        canvasId: store.state.activeCanvasId,
+      });
       break;
 
+    case 'canvas-new': {
+      const title = prompt('Name for the new canvas (optional):') ?? '';
+      await call({ type: 'panel:canvasNew', title: title.trim() || undefined });
+      break;
+    }
+
+    case 'canvas-drop': {
+      const current = store.state.canvases.find((c) => c.id === store.state.activeCanvasId);
+      if (
+        current &&
+        confirm(`Remove "${current.title}" and all of its cards? This cannot be undone.`)
+      ) {
+        await call({ type: 'panel:canvasDelete', id: current.id });
+      }
+      break;
+    }
+
     case 'canvas-link': {
-      const url = `${chrome.runtime.getURL('canvas.html')}#card=${encodeURIComponent(id)}`;
+      const base = chrome.runtime.getURL('canvas.html');
+      const url = cardUrl(base, store.state.activeCanvasId, id);
       try {
         await navigator.clipboard.writeText(url);
-        toast('Link copied. It opens the canvas on this card.');
+        toast('Link copied. It opens this canvas on the card.');
       } catch {
         toast(url);
       }
@@ -149,7 +173,7 @@ export async function onClick(event: MouseEvent) {
 // ---------------------------------------------------------------- field changes
 
 export async function onChange(event: Event) {
-  const input = event.target as HTMLInputElement;
+  const input = event.target as HTMLInputElement | HTMLSelectElement;
   const { state } = store;
   const tab = state?.tab;
   const doc = state?.doc;
@@ -164,6 +188,11 @@ export async function onChange(event: Event) {
   // and the click would be lost.
   if (data.navNew !== undefined || data.addForm === 'title') {
     readForm(input);
+    return;
+  }
+  if (data.canvasSelect !== undefined) {
+    await call({ type: 'panel:canvasSelect', id: input.value });
+    void refresh();
     return;
   }
 

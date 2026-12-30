@@ -221,7 +221,7 @@ describe('summary and stored data', () => {
       marks: [{ id: 'a', kind: 'area', name: 'Main', tag: 'main', rect: null, children: [] }],
       place: { itemId: shop },
     });
-    const summary = summarize(canvas);
+    const summary = summarize(canvas, 'main');
     expect(JSON.stringify(summary)).not.toContain('"marks"');
     expect(summary.cards[0].web).toMatchObject({
       url: 'https://example.com/',
