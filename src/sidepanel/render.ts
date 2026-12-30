@@ -3,6 +3,7 @@ import { esc } from './html';
 import { setRenderHook, store } from './store';
 import { createContext } from './views/context';
 import { headerView } from './views/header';
+import { iaAddView, iaTreeView } from './views/ia';
 import { pageView } from './views/page';
 import { settingsView } from './views/settings';
 
@@ -30,7 +31,14 @@ export function render() {
     return;
   }
 
-  app().innerHTML = [headerView(ctx), pageView(ctx), settingsView(ctx), toastHtml()].join('');
+  app().innerHTML = [
+    headerView(ctx),
+    pageView(ctx),
+    iaAddView(ctx),
+    iaTreeView(ctx),
+    settingsView(ctx),
+    toastHtml(),
+  ].join('');
 }
 
 setRenderHook(render);

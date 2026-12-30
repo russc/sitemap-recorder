@@ -7,6 +7,7 @@
  */
 import { build, context } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { writeIcons } from './icons.mjs';
 
 const watch = process.argv.includes('--watch');
@@ -24,9 +25,42 @@ const shared = {
   loader: { '.txt': 'text', '.css': 'text', '.html': 'text' },
 };
 
+/**
+ * `import text from 'viewer:bundle'` gives the canvas viewer as one script, minified and
+ * without a source map, so the exported HTML can carry it. The viewer is built here, on
+ * every build of the service worker, and its files are watched in watch mode.
+ */
+const viewerBundle = {
+  name: 'viewer-bundle',
+  setup(b) {
+    b.onResolve({ filter: /^viewer:bundle$/ }, () => ({
+      path: 'viewer-bundle',
+      namespace: 'viewer',
+    }));
+    b.onLoad({ filter: /.*/, namespace: 'viewer' }, async () => {
+      const result = await build({
+        ...shared,
+        minify: true,
+        sourcemap: false,
+        logLevel: 'silent',
+        entryPoints: ['src/viewer/index.ts'],
+        format: 'iife',
+        write: false,
+        metafile: true,
+      });
+      return {
+        contents: `export default ${JSON.stringify(result.outputFiles[0].text)};`,
+        loader: 'js',
+        watchFiles: Object.keys(result.metafile.inputs).map((f) => resolve(f)),
+      };
+    });
+  },
+};
+
 /** The service worker is an ES module (manifest: background.type = "module"). */
 const background = {
   ...shared,
+  plugins: [viewerBundle],
   entryPoints: { background: 'src/background/index.ts' },
   outdir: 'dist',
   format: 'esm',
@@ -40,6 +74,7 @@ const pages = {
     'main-world': 'src/content/main-world.ts',
     'main-world-hooks': 'src/content/main-world-hooks.ts',
     sidepanel: 'src/sidepanel/index.ts',
+    ia: 'src/viewer/index.ts',
   },
   outdir: 'dist',
   format: 'iife',
@@ -49,6 +84,8 @@ function copyStaticFiles() {
   copyFileSync('manifest.json', 'dist/manifest.json');
   copyFileSync('src/sidepanel/sidepanel.html', 'dist/sidepanel.html');
   copyFileSync('src/sidepanel/sidepanel.css', 'dist/sidepanel.css');
+  copyFileSync('src/viewer/ia.html', 'dist/ia.html');
+  copyFileSync('src/viewer/viewer.css', 'dist/ia.css');
   writeIcons('dist');
 }
 

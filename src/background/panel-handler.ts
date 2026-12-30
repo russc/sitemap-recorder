@@ -12,7 +12,8 @@ import { moveExample } from '../shared/learning';
 import { PanelMsg, PanelReply, PanelState, Settings } from '../shared/messages';
 import { originOf, pageKeyOf } from '../shared/page-key';
 import { nameKey } from '../shared/types';
-import { exportPage } from './export';
+import { summarize } from '../shared/ia';
+import { addPageToIa, changeNode, clearIa, exportIa, getIa, openCanvas, setIaTitle } from './ia';
 import { updateLearned } from './learned';
 import { applyForceOpen } from './main-world';
 import { afterMutation, broadcast, pushSync, pushSyncAll, sendToTab } from './messaging';
@@ -49,6 +50,7 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     doc: null,
     suggestions: [],
     exporting: runtime.exporting,
+    ia: summarize(await getIa()),
   };
   if (!tab?.id || !tab.url || !origin || !/^https?:/.test(tab.url)) return base;
 
@@ -212,17 +214,43 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       await sendToTab(msg.tabId, { type: 'rescan' });
       return { ok: true };
 
-    case 'panel:export': {
+    case 'panel:iaAdd': {
       const tab = await activeTab(msg.tabId);
       if (!tab?.id || !tab.url || !/^https?:/.test(tab.url))
         return fail('Open an http(s) page first.');
-      if (runtime.exporting) return fail('An export is already running.');
+      if (runtime.exporting) return fail('Another capture is already running.');
       try {
-        const result = await exportPage(tab, msg.returnData);
-        return { ...(await ok(tab.id)), export: result };
+        const reply = await addPageToIa(tab, msg);
+        return reply.ok ? { ...(await ok(tab.id)), nodeId: reply.nodeId } : reply;
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }
     }
+
+    case 'panel:iaNode': {
+      const reply = await changeNode(msg);
+      return reply.ok ? ok() : reply;
+    }
+
+    case 'panel:iaTitle':
+      await setIaTitle(msg.title);
+      return ok();
+
+    case 'panel:iaClear':
+      await clearIa();
+      return ok();
+
+    case 'panel:iaExport': {
+      if (runtime.exporting) return fail('Another capture is already running.');
+      try {
+        return { ...(await ok()), export: await exportIa(msg.returnData) };
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+    }
+
+    case 'panel:iaOpen':
+      await openCanvas();
+      return { ok: true };
   }
 }

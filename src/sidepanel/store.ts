@@ -2,6 +2,7 @@
  * Side panel state and the single channel to the service worker.
  * Views read from `store`; actions mutate it and ask `render` to redraw.
  */
+import type { Slot } from '../shared/ia';
 import type { PanelMsg, PanelReply, PanelState } from '../shared/messages';
 
 export const store = {
@@ -9,7 +10,9 @@ export const store = {
   state: null as PanelState | null,
   toastText: '',
   /** which collapsible sections are expanded; survives re-renders */
-  openSections: new Set<string>(['suggestions', 'marks']),
+  openSections: new Set<string>(['suggestions', 'marks', 'ia-add', 'ia']),
+  /** the "Add this page to the IA" form; kept here so a re-render does not reset it */
+  iaForm: { slot: 'web' as Slot, target: '', title: '', parent: '' },
 };
 
 /** Value for the `open` attribute of a <details data-section="..."> element. */

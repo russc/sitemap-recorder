@@ -1,4 +1,5 @@
 /** Click, change and hover handlers for the side panel (event delegation on #app). */
+import { SLOT_LABEL, Slot } from '../shared/ia';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
 import { call, refresh, store, toast } from './store';
@@ -52,15 +53,43 @@ export async function onClick(event: MouseEvent) {
       }
       break;
 
-    case 'export': {
-      store.state.exporting = true;
-      void refresh();
-      const reply = await call({ type: 'panel:export', tabId: tab.id });
-      if (reply.export) {
-        toast(`Saved ${reply.export.png} and ${reply.export.json} to Downloads.`);
+    case 'ia-add':
+      await addPage(tab.id, doc.title);
+      break;
+
+    case 'ia-clear-slot': {
+      const slot = button.dataset.slot as Slot;
+      if (confirm(`Remove the ${SLOT_LABEL[slot].toLowerCase()} version from this node?`)) {
+        await call({ type: 'panel:iaNode', id, change: { clearSlot: slot } });
       }
       break;
     }
+
+    case 'ia-delete':
+      if (confirm('Remove this node and its pictures? Nodes inside it move up a level.')) {
+        await call({ type: 'panel:iaNode', id, change: { remove: true } });
+      }
+      break;
+
+    case 'ia-export': {
+      store.state.exporting = true;
+      void refresh();
+      const reply = await call({ type: 'panel:iaExport' });
+      if (reply.export) {
+        toast(`Saved ${reply.export.nodes} nodes to Downloads/${reply.export.folder}.`);
+      }
+      break;
+    }
+
+    case 'ia-open':
+      await call({ type: 'panel:iaOpen' });
+      break;
+
+    case 'ia-clear':
+      if (confirm('Remove every node and picture from the IA?')) {
+        await call({ type: 'panel:iaClear' });
+      }
+      break;
 
     case 'clear':
       if (confirm('Remove every mark on this page?')) {
@@ -84,7 +113,9 @@ export async function onChange(event: Event) {
 
   let message: PanelMsg | null = null;
 
-  if (data.setting) {
+  if (data.iaForm) {
+    readForm(input);
+  } else if (data.setting) {
     message = { type: 'panel:setSettings', settings: { [data.setting]: checked } };
     if (data.setting === 'forceOpenShadow')
       toast('Reload the pages you inspect for this to take effect.');
@@ -102,6 +133,15 @@ export async function onChange(event: Event) {
 function messageForField(key: string, input: HTMLInputElement): PanelMsg | null {
   const data = input.dataset;
 
+  if (data.iaName) {
+    return { type: 'panel:iaNode', id: data.iaName, change: { title: input.value } };
+  }
+  if (data.iaParent !== undefined) {
+    return { type: 'panel:iaNode', id: data.iaParent, change: { parentId: input.value || null } };
+  }
+  if (data.iaTitle !== undefined) {
+    return { type: 'panel:iaTitle', title: input.value };
+  }
   if (data.compName) {
     return { type: 'panel:renameComponent', key, id: data.compName, name: input.value };
   }
@@ -112,6 +152,62 @@ function messageForField(key: string, input: HTMLInputElement): PanelMsg | null 
     return { type: 'panel:setParent', key, id: data.compParent, parentId: input.value || null };
   }
   return null;
+}
+
+// ---------------------------------------------------------------- the IA form
+
+/** Keeps what was typed or chosen in the "Add this page" form. */
+function readForm(input: HTMLInputElement) {
+  const form = store.iaForm;
+  switch (input.dataset.iaForm) {
+    case 'slot':
+      form.slot = input.value as Slot;
+      break;
+    case 'target':
+      form.target = input.value;
+      break;
+    case 'title':
+      form.title = input.value;
+      break;
+    case 'parent':
+      form.parent = input.value;
+      break;
+  }
+}
+
+/** Typing in the form is remembered as it happens (the panel is not redrawn while typing). */
+export function onInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (input.dataset.iaForm) readForm(input);
+}
+
+async function addPage(tabId: number, pageTitle: string) {
+  const form = store.iaForm;
+  const ia = store.state!.ia;
+  const target = ia.nodes.find((n) => n.id === form.target);
+  const title = form.title.trim() || store.state?.tab?.title || pageTitle;
+  const base = {
+    type: 'panel:iaAdd' as const,
+    tabId,
+    slot: form.slot,
+    ...(target
+      ? { nodeId: target.id }
+      : { newNode: { title, parentId: form.parent || undefined } }),
+  };
+
+  store.state!.exporting = true;
+  void refresh();
+  let reply = await call(base);
+  if (reply.confirm && confirm(reply.confirm)) {
+    reply = await call({ ...base, replace: true });
+  }
+  if (reply.ok) {
+    // the next page usually becomes a new node, or the other slot of this one
+    // stay on the node, so that the other slot is one choice away
+    if (reply.nodeId) form.target = reply.nodeId;
+    form.title = '';
+    toast(`Added to the IA (${SLOT_LABEL[form.slot]}).`);
+  }
 }
 
 // ---------------------------------------------------------------- hover: outline the element on the page

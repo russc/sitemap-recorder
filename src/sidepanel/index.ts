@@ -1,6 +1,6 @@
 /** Side panel entry point: wires events, then loads the first state. */
 import { MAP_CHANGED } from '../shared/messages';
-import { onChange, onClick, onHover, onHoverEnd } from './actions';
+import { onChange, onClick, onHover, onHoverEnd, onInput } from './actions';
 import './render';
 import { clearRefreshPending, refresh, refreshPending, scheduleRefresh, store } from './store';
 
@@ -9,6 +9,7 @@ const refreshSoon = () => scheduleRefresh(app);
 
 app.addEventListener('click', (event) => void onClick(event));
 app.addEventListener('change', (event) => void onChange(event));
+app.addEventListener('input', onInput);
 
 // outlining elements on the page when hovering rows
 app.addEventListener('mouseover', onHover);

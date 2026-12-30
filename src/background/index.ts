@@ -4,7 +4,7 @@ import { handleContent } from './content-handler';
 import { ensureComponentHooks } from './main-world';
 import { pushSync } from './messaging';
 import { activeTab, handlePanel } from './panel-handler';
-import { exportPage } from './export';
+import { exportIa } from './ia';
 import { persistTabs, ready, runtime, tabStates } from './state';
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -30,6 +30,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.commands.onCommand.addListener((command) => {
   void (async () => {
     await ready;
+    if (command === 'export-ia') {
+      if (!runtime.exporting) await exportIa().catch((e) => console.warn('IA export failed', e));
+      return;
+    }
     const tab = await activeTab();
     const state = tab?.id ? tabStates.get(tab.id) : undefined;
     if (!tab?.id || !state) return;
@@ -39,8 +43,6 @@ chrome.commands.onCommand.addListener((command) => {
       persistTabs();
       await pushSync(tab.id);
       chrome.runtime.sendMessage({ type: MAP_CHANGED }).catch(() => undefined);
-    } else if (command === 'export-page' && !runtime.exporting) {
-      await exportPage(tab).catch((e) => console.warn('export failed', e));
     }
   })();
 });

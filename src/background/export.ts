@@ -1,16 +1,16 @@
 /**
- * Export: captures the whole page in tiles, stitches them, draws the marks on the
- * picture and saves it together with a JSON file.
+ * Page capture: takes the whole page in tiles, stitches them and draws the marks on the
+ * picture. The result is filed in the IA (see ia.ts); nothing is downloaded here.
  *
  * Chrome allows about two captures per second, so tiles are taken with a pause between them.
  */
 import { getDoc } from './state';
-import { buildExportJson } from '../shared/export';
+import { buildMarksJson, type NodeJson } from '../shared/export';
 import { KINDS, KIND_ORDER } from '../shared/kinds';
-import type { ExportItem, ExportPrep, ExportResult } from '../shared/messages';
+import type { ExportItem, ExportPrep } from '../shared/messages';
 import { broadcast, sendToTab } from './messaging';
 import { runtime } from './state';
-import { componentTitle, type ElementKind } from '../shared/types';
+import { componentTitle, type ElementKind, type PageDoc } from '../shared/types';
 
 const MIN_GAP_MS = 600;
 /** longest picture side in device pixels (the canvas limit is a bit above this) */
@@ -27,35 +27,6 @@ async function captureTile(windowId: number): Promise<ImageBitmap> {
   lastCapture = Date.now();
   const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
   return createImageBitmap(await (await fetch(dataUrl)).blob());
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
-const slug = (s: string) =>
-  s
-    .replace(/^https?:\/\//, '')
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 60)
-    .toLowerCase() || 'page';
-
-function baseName(url: string, now: Date) {
-  let base = url;
-  try {
-    const u = new URL(url);
-    base = u.host + u.pathname;
-  } catch {
-    /* keep the raw string */
-  }
-  const stamp = now.toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-  return `${slug(base)}-${stamp}`;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -147,11 +118,22 @@ function drawMarks(
   }
 }
 
-// ------------------------------------------------------------------ the export
+// ------------------------------------------------------------------ the capture
 
-export async function exportPage(tab: chrome.tabs.Tab, returnData = false): Promise<ExportResult> {
+/** An annotated picture of the page and a copy of its marks. */
+export interface PageCapture {
+  png: Blob;
+  /** size of the page in CSS pixels */
+  width: number;
+  height: number;
+  /** picture pixels per CSS pixel */
+  scale: number;
+  marks: NodeJson[];
+}
+
+export async function capturePage(tab: chrome.tabs.Tab): Promise<PageCapture> {
   const tabId = tab.id!;
-  if (!tab.active) throw new Error('Open the page in the active tab to export it.');
+  if (!tab.active) throw new Error('Open the page in the active tab first.');
   const doc = await getDoc(tab.url!, tab.title ?? '');
   if (!Object.keys(doc.components).length) throw new Error('Mark something on the page first.');
 
@@ -162,7 +144,7 @@ export async function exportPage(tab: chrome.tabs.Tab, returnData = false): Prom
     if (!prep) throw new Error('The page did not answer. Reload it and try again.');
 
     try {
-      return await capture(tab, prep, returnData);
+      return await stitch(tab, prep, doc);
     } finally {
       await sendToTab(tabId, { type: 'exportRestore' });
     }
@@ -172,13 +154,8 @@ export async function exportPage(tab: chrome.tabs.Tab, returnData = false): Prom
   }
 }
 
-async function capture(
-  tab: chrome.tabs.Tab,
-  prep: ExportPrep,
-  returnData: boolean,
-): Promise<ExportResult> {
+async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Promise<PageCapture> {
   const tabId = tab.id!;
-  const doc = await getDoc(tab.url!, tab.title ?? '');
   const vw = prep.viewport.w;
   const vh = prep.viewport.h;
   const pageHeight = Math.min(prep.height, MAX_PAGE_HEIGHT);
@@ -215,40 +192,11 @@ async function capture(
 
   drawMarks(ctx, prep.items, vw, pageHeight);
 
-  const png = await canvas.convertToBlob({ type: 'image/png' });
-  const now = new Date();
-  const base = baseName(doc.url, now);
-  const pngName = `${base}.png`;
-  const jsonName = `${base}.json`;
-  const json = JSON.stringify(
-    buildExportJson(doc, prep.items, {
-      exportedAt: now.toISOString(),
-      screenshot: pngName,
-      width: vw,
-      height: pageHeight,
-      scale: Math.round(scale * 1000) / 1000,
-    }),
-    null,
-    2,
-  );
-
-  const pngUrl = await blobToDataUrl(png);
-  const jsonUrl = `data:application/json;charset=utf-8,${encodeURIComponent(json)}`;
-  if (!returnData) {
-    await chrome.downloads.download({ url: pngUrl, filename: pngName, conflictAction: 'uniquify' });
-    await chrome.downloads.download({
-      url: jsonUrl,
-      filename: jsonName,
-      conflictAction: 'uniquify',
-    });
-  }
-
   return {
-    png: pngName,
-    json: jsonName,
-    width: canvas.width,
-    height: canvas.height,
-    scale,
-    data: returnData ? { png: pngUrl, json: jsonUrl } : undefined,
+    png: await canvas.convertToBlob({ type: 'image/png' }),
+    width: vw,
+    height: pageHeight,
+    scale: Math.round(scale * 1000) / 1000,
+    marks: buildMarksJson(doc, prep.items),
   };
 }

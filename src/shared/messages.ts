@@ -2,6 +2,7 @@
  * Everything that travels between the three parts of the extension:
  * content script <-> service worker <-> side panel.
  */
+import type { IaSummary, Slot } from './ia';
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
 import type {
@@ -146,8 +147,10 @@ export interface PanelState {
   /** what is marked on the tab's page (null when there is no page to annotate) */
   doc: PageDoc | null;
   suggestions: SuggestionItem[];
-  /** an export is running */
+  /** a page is being captured or the IA is being exported */
   exporting: boolean;
+  /** the information architecture (no marks, no pictures) */
+  ia: IaSummary;
 }
 
 export type PanelMsg =
@@ -164,25 +167,48 @@ export type PanelMsg =
   | { type: 'panel:highlight'; tabId: number; id: string | null }
   | { type: 'panel:clear'; key: string }
   | { type: 'panel:rescan'; tabId: number }
-  /** capture the whole page with the annotations drawn on it and save it with a JSON file */
-  | { type: 'panel:export'; tabId?: number; returnData?: boolean };
+  /** capture the page with its marks and file it in a node's web or mobile slot */
+  | {
+      type: 'panel:iaAdd';
+      tabId?: number;
+      slot: Slot;
+      /** an existing node, or the details of a new one */
+      nodeId?: string;
+      newNode?: { title: string; parentId?: string };
+      /** replace a version that is already in the slot (the panel asks first) */
+      replace?: boolean;
+    }
+  | {
+      type: 'panel:iaNode';
+      id: string;
+      change:
+        { title: string } | { parentId: string | null } | { clearSlot: Slot } | { remove: true };
+    }
+  | { type: 'panel:iaTitle'; title: string }
+  | { type: 'panel:iaClear' }
+  /** save the IA as a canvas page, a JSON file and the pictures */
+  | { type: 'panel:iaExport'; returnData?: boolean }
+  /** open the canvas in a tab */
+  | { type: 'panel:iaOpen' };
 
-export interface ExportResult {
-  png: string;
-  json: string;
-  width: number;
-  height: number;
-  /** set when the page was taller than the image limit and was scaled down */
-  scale: number;
-  /** only when asked for (tests): the files as data URLs */
-  data?: { png: string; json: string };
+export interface IaExportResult {
+  /** folder in Downloads that holds the files */
+  folder: string;
+  files: string[];
+  nodes: number;
+  /** only when asked for (tests): the files' contents */
+  data?: { html: string; json: string; images: Record<string, string> };
 }
 
 export interface PanelReply {
   ok?: boolean;
   error?: string;
   state?: PanelState;
-  export?: ExportResult;
+  /** the request needs a yes from the user first: ask, then repeat it with the flag set */
+  confirm?: string;
+  /** the node a page was filed in */
+  nodeId?: string;
+  export?: IaExportResult;
 }
 
 export const MAP_CHANGED = 'event:mapChanged';

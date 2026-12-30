@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Page Annotator",
   "version": "0.1.0",
-  "description": "Mark content areas, components and their parts on a page, then export the whole page as a picture with the marks drawn on it, plus a JSON file.",
+  "description": "Mark content areas, components and properties on pages, file the annotated pages in an information architecture tree, and export it as an infinite canvas plus JSON.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabs",
@@ -29,9 +29,9 @@
       "suggested_key": { "default": "Alt+Shift+H" },
       "description": "Turn select mode on or off"
     },
-    "export-page": {
+    "export-ia": {
       "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Export the page as a picture with the marks, plus a JSON file"
+      "description": "Export the information architecture (canvas, JSON and pictures)"
     }
   },
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }

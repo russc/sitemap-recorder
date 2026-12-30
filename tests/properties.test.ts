@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addComponent, emptyDoc } from '../src/shared/doc';
-import { buildExportJson } from '../src/shared/export';
+import { buildMarksJson } from '../src/shared/export';
 import { KINDS, KIND_ORDER } from '../src/shared/kinds';
 import type { ExportItem } from '../src/shared/messages';
 import type { ElementKind } from '../src/shared/types';
@@ -51,21 +51,13 @@ describe('export json', () => {
       { id: card.id, kind: 'component', name: 'Card', rect: { x: 10, y: 20, w: 200, h: 100 } },
       { id: title.id, kind: 'property', name: 'Title', rect: { x: 12, y: 24, w: 80, h: 20 } },
     ];
-    const json = buildExportJson(doc, items, {
-      exportedAt: '2026-12-30T00:00:00.000Z',
-      screenshot: 'shop.png',
-      width: 1200,
-      height: 3000,
-      scale: 2,
-    });
+    const elements = buildMarksJson(doc, items);
 
-    expect(json.page).toMatchObject({ url: url('/shop'), width: 1200, height: 3000, scale: 2 });
-    expect(json.screenshot).toBe('shop.png');
-    expect(json.elements.map((e) => [e.kind, e.name])).toEqual([
+    expect(elements.map((e) => [e.kind, e.name])).toEqual([
       ['area', 'Main'],
       ['property', 'Footer note'],
     ]);
-    const [main] = json.elements;
+    const [main] = elements;
     expect(main.rect).toEqual({ x: 0, y: 10, w: 500, h: 400 });
     expect(main.children[0]).toMatchObject({
       kind: 'component',
@@ -74,6 +66,6 @@ describe('export json', () => {
     });
     expect(main.children[0].children[0]).toMatchObject({ kind: 'property', name: 'Title' });
     expect(main.children[0].children[0].rect).toEqual({ x: 12, y: 24, w: 80, h: 20 });
-    expect(json.elements[1].rect).toBeNull();
+    expect(elements[1].rect).toBeNull();
   });
 });

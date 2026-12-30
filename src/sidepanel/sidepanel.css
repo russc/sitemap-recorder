@@ -357,3 +357,39 @@ button:disabled {
   opacity: 0.35;
   cursor: default;
 }
+
+/* ---- information architecture ---- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+}
+
+.chip.on {
+  background: #e8f0fe;
+  color: #1d4ed8;
+}
+
+.chip.off {
+  border: 1px dashed var(--line);
+  color: #667085;
+}
+
+.chip-x {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}

@@ -1,17 +1,7 @@
-/** What gets exported as JSON: the marked elements of the page as a tree. */
+/** The marks of a page as plain JSON: what the IA keeps and exports for each version. */
 import { ComponentTreeNode, componentTree } from './doc';
 import type { ExportItem } from './messages';
 import { ElementKind, PageDoc, Rect } from './types';
-
-export interface ExportMeta {
-  exportedAt: string;
-  /** file name of the annotated picture */
-  screenshot: string;
-  width: number;
-  height: number;
-  /** the picture was scaled down by this factor (1 = not scaled) */
-  scale: number;
-}
 
 export interface NodeJson {
   id: string;
@@ -27,7 +17,8 @@ export interface NodeJson {
   children: NodeJson[];
 }
 
-export function buildExportJson(doc: PageDoc, items: ExportItem[], meta: ExportMeta) {
+/** The marks of a page as a tree (what the IA keeps for each version). */
+export function buildMarksJson(doc: PageDoc, items: ExportItem[]): NodeJson[] {
   const rects = new Map(items.map((i) => [i.id, i.rect]));
 
   const nodeJson = (node: ComponentTreeNode): NodeJson => {
@@ -45,16 +36,5 @@ export function buildExportJson(doc: PageDoc, items: ExportItem[], meta: ExportM
     };
   };
 
-  return {
-    page: {
-      url: doc.url,
-      title: doc.title,
-      exportedAt: meta.exportedAt,
-      width: meta.width,
-      height: meta.height,
-      scale: meta.scale,
-    },
-    screenshot: meta.screenshot,
-    elements: componentTree(doc).map(nodeJson),
-  };
+  return componentTree(doc).map(nodeJson);
 }
