@@ -148,6 +148,14 @@ export async function onChange(event: Event) {
 
   let message: PanelMsg | null = null;
 
+  // Text typed into these fields is only read when a button is pressed. Redrawing the panel
+  // when the field loses focus would replace that button between mouse-down and mouse-up,
+  // and the click would be lost.
+  if (data.navNew !== undefined || data.addForm === 'title') {
+    readForm(input);
+    return;
+  }
+
   if (data.addForm) {
     readForm(input);
   } else if (data.setting) {
