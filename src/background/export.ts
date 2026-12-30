@@ -156,12 +156,15 @@ export async function capturePage(tab: chrome.tabs.Tab): Promise<PageCapture> {
 
 async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Promise<PageCapture> {
   const tabId = tab.id!;
-  const vw = prep.viewport.w;
-  const vh = prep.viewport.h;
+  const fullVw = prep.viewport.w;
+  const clip = prep.clip;
+  const vw = clip?.w ?? prep.width;
+  const tileH = clip?.h ?? prep.viewport.h;
   const pageHeight = Math.min(prep.height, MAX_PAGE_HEIGHT);
 
   const tops: number[] = [];
-  for (let y = 0; y < pageHeight; y += vh) tops.push(Math.min(y, Math.max(0, pageHeight - vh)));
+  for (let y = 0; y < pageHeight; y += tileH)
+    tops.push(Math.min(y, Math.max(0, pageHeight - tileH)));
   const unique = [...new Set(tops)];
 
   const tiles: { y: number; bitmap: ImageBitmap }[] = [];
@@ -174,8 +177,9 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
     tiles.push({ y: actual ?? unique[i], bitmap: await captureTile(tab.windowId) });
   }
 
-  const dpr = tiles[0].bitmap.width / vw;
+  const dpr = tiles[0].bitmap.width / fullVw;
   const scale = Math.min(dpr, MAX_SIDE / pageHeight, MAX_SIDE / vw);
+  const sx = (clip?.x ?? 0) * dpr;
 
   const canvas = new OffscreenCanvas(Math.round(vw * scale), Math.round(pageHeight * scale));
   const ctx = canvas.getContext('2d')!;
@@ -185,8 +189,11 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, vw, pageHeight);
   for (const { y, bitmap } of tiles) {
-    const tileH = bitmap.height / dpr;
-    ctx.drawImage(bitmap, 0, y, vw, tileH);
+    const destH = Math.min(tileH, pageHeight - y);
+    const sy = (clip?.y ?? 0) * dpr;
+    const sw = vw * dpr;
+    const sh = destH * dpr;
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, y, vw, destH);
     bitmap.close();
   }
 

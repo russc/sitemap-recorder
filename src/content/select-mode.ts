@@ -27,6 +27,7 @@ import {
   detectExportScroller,
   exportPageRect,
   exportPageRectUnion,
+  exportScrollClip,
   exportScrollTop,
   isIonicShell,
   scrollExportTo,
@@ -219,10 +220,12 @@ export class SelectMode {
       });
     }
 
+    const clip = exportScrollClip(this.scrollCtx);
     return {
-      width: this.scrollCtx.pageWidth,
+      width: clip?.w ?? this.scrollCtx.pageWidth,
       height: this.scrollCtx.pageHeight,
       viewport: { w: window.innerWidth, h: window.innerHeight },
+      clip: clip ?? undefined,
       scrollX: this.scrollCtx.scrollEl?.scrollLeft ?? window.scrollX,
       scrollY: exportScrollTop(this.scrollCtx),
       items,

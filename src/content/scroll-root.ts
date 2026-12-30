@@ -152,12 +152,28 @@ export async function detectExportScroller(): Promise<ExportScrollContext> {
     ? await measureIonPageHeight(host, inner)
     : Math.max(inner.scrollHeight, window.innerHeight);
 
+  const port = (host ?? inner).getBoundingClientRect();
+  const portW = Math.max(1, Math.min(port.width, window.innerWidth - Math.max(0, port.left)));
+
   return {
     scrollEl: inner,
     ionHost: host,
-    pageWidth: Math.max(inner.scrollWidth, inner.clientWidth, window.innerWidth),
+    pageWidth: Math.max(inner.scrollWidth, inner.clientWidth, portW),
     pageHeight,
   };
+}
+
+/** Visible scrollport in viewport CSS pixels (crop captures here when the document does not scroll). */
+export function exportScrollClip(ctx: ExportScrollContext | null) {
+  if (!ctx?.scrollEl) return null;
+  const port = (ctx.ionHost ?? ctx.scrollEl).getBoundingClientRect();
+  const x = Math.max(0, port.left);
+  const y = Math.max(0, port.top);
+  const right = Math.min(window.innerWidth, port.right);
+  const bottom = Math.min(window.innerHeight, port.bottom);
+  const w = Math.max(1, right - x);
+  const h = Math.max(1, bottom - y);
+  return { x, y, w, h };
 }
 
 export async function scrollExportTo(ctx: ExportScrollContext | null, y: number): Promise<number> {

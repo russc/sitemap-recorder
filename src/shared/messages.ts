@@ -133,6 +133,8 @@ export interface ExportPrep {
   height: number;
   /** viewport size in CSS pixels */
   viewport: { w: number; h: number };
+  /** when scroll is inside a sub-rectangle (e.g. ion-content), crop each tile to this */
+  clip?: { x: number; y: number; w: number; h: number };
   scrollX: number;
   scrollY: number;
   items: ExportItem[];
