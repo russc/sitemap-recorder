@@ -4,13 +4,11 @@
  */
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
-import type { PropertyInput } from './doc';
 import type {
   ComponentInstance,
-  ComponentProperty,
+  ElementKind,
   LearnedExample,
   PageDoc,
-  PropertyType,
   Rect,
   Selector,
 } from './types';
@@ -35,8 +33,7 @@ export interface ComponentView {
   id: string;
   name: string;
   variant?: string;
-  contentArea?: boolean;
-  properties?: ComponentProperty[];
+  kind: ElementKind;
   parentId?: string;
   selectors: Selector[];
   signature: Signature;
@@ -59,17 +56,18 @@ export interface SuggestionItem {
   id: string;
   name: string;
   variant?: string;
+  kind: ElementKind;
   confidence: Confidence;
   score: number;
   tag: string;
   text?: string;
 }
 
-/** What the content script sends to create a component. */
+/** What the content script sends to mark an element. */
 export interface ComponentDraft {
   name: string;
   variant?: string;
-  contentArea?: boolean;
+  kind: ElementKind;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -96,10 +94,7 @@ export type ContentMsg =
   | { type: 'pageChanged'; url: string; title: string }
   | { type: 'component:add'; drafts: ComponentDraft[]; source: DraftSource }
   | { type: 'component:reject'; signature: Signature; name: string }
-  | { type: 'component:update'; id: string; name: string; variant?: string; contentArea?: boolean }
-  | { type: 'property:add'; componentId: string; property: PropertyInput }
-  | { type: 'property:delete'; componentId: string; propertyId: string }
-  | { type: 'property:apply'; fromId: string; toIds: string[] }
+  | { type: 'component:update'; id: string; name: string; variant?: string; kind?: ElementKind }
   | { type: 'component:delete'; id: string }
   | { type: 'component:stale'; stale: string[]; fresh: string[] }
   | { type: 'suggestions'; items: SuggestionItem[] };
@@ -116,7 +111,6 @@ export interface ContentReply {
 export type ToContentMsg =
   | { type: 'sync'; sync: ContentSync }
   | { type: 'rescan' }
-  | { type: 'parts'; id: string }
   | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
   | { type: 'highlight'; id: string | null }
   | { type: 'exportPrepare' }
@@ -125,9 +119,8 @@ export type ToContentMsg =
 
 /** One annotation as it sits on the page right now, in page (document) pixels. */
 export interface ExportItem {
-  /** component id, or `${componentId}|${propertyId}` for a part */
   id: string;
-  kind: 'area' | 'component' | 'part';
+  kind: ElementKind;
   name: string;
   rect: Rect;
 }
@@ -163,17 +156,7 @@ export type PanelMsg =
   | { type: 'panel:renameComponent'; key: string; id: string; name: string }
   | { type: 'panel:deleteComponent'; key: string; id: string }
   | { type: 'panel:setVariant'; key: string; id: string; variant: string }
-  | { type: 'panel:setContentArea'; key: string; id: string; contentArea: boolean }
-  | {
-      type: 'panel:renameProperty';
-      key: string;
-      id: string;
-      propertyId: string;
-      name?: string;
-      propertyType?: PropertyType;
-    }
-  | { type: 'panel:deleteProperty'; key: string; id: string; propertyId: string }
-  | { type: 'panel:labelParts'; tabId: number; id: string }
+  | { type: 'panel:setKind'; key: string; id: string; kind: ElementKind }
   | { type: 'panel:setParent'; key: string; id: string; parentId: string | null }
   | { type: 'panel:resetLearned'; origin: string }
   | { type: 'panel:suggestion'; tabId: number; action: 'accept' | 'reject'; ids: string[] }

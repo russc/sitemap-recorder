@@ -311,72 +311,46 @@ label.row,
   width: 100%;
 }
 
-/* labelled parts of a component */
-.properties {
+/* the three kinds: content area, component, property */
+.kinds {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-left: 8px;
-  border-left: 2px solid var(--line);
+  gap: 4px;
 }
 
-.property {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-}
-
-.item.comp .property input[type='text'] {
+.kindbtn {
   flex: 1;
-  min-width: 0;
-  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--kc);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--kc);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.item.comp .property select {
-  width: 84px;
-}
-
-.thumb {
+.kindbtn svg {
   flex: none;
-  width: 56px;
-  height: 40px;
-  border: 1px solid var(--line);
+}
+
+.kindbtn.on {
+  background: var(--kc);
+  color: #fff;
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
   border-radius: 4px;
-  object-fit: cover;
-  object-position: top left;
-  background: var(--line);
-}
-
-/* ---- page tree ---- */
-
-.tree-list {
-  gap: 0;
-  margin: 6px 0 10px;
-}
-
-.item.tree {
-  cursor: grab;
-}
-
-.item.tree.selected {
-  border-color: var(--accent);
-}
-
-.item.tree .grow {
-  cursor: pointer;
-}
-
-.drop-gap {
-  height: 4px;
-  border-radius: 2px;
-}
-
-.drop-hot {
-  background: var(--accent);
-}
-
-.item.tree.drop-hot {
-  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  vertical-align: -4px;
 }
 
 button:disabled {

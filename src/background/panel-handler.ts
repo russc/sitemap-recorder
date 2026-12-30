@@ -2,11 +2,9 @@
 import { deleteDocRecord } from '../shared/db';
 import {
   deleteComponent,
-  deleteProperty,
   emptyDoc,
   renameComponent,
-  renameProperty,
-  setContentArea,
+  setKind,
   setParent,
   setVariant,
 } from '../shared/doc';
@@ -125,6 +123,7 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
             component.name,
             Date.now(),
             component.variant,
+            component.kind,
           ),
         );
       }
@@ -147,47 +146,27 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return ok();
     }
 
-    case 'panel:setContentArea': {
+    case 'panel:setKind': {
       const doc = await docOf(msg.key);
-      if (!doc || !setContentArea(doc, msg.id, msg.contentArea)) return fail('Unknown component.');
-      await afterMutation(doc.key);
-      return ok();
-    }
-
-    case 'panel:renameProperty': {
-      const doc = await docOf(msg.key);
-      if (!doc) return fail('Unknown page.');
-      const result = renameProperty(doc, msg.id, msg.propertyId, {
-        name: msg.name,
-        type: msg.propertyType,
-      });
-      if (!result.ok) return fail(result.error);
-      await afterMutation(doc.key);
-      return ok();
-    }
-
-    case 'panel:deleteProperty': {
-      const doc = await docOf(msg.key);
-      if (!doc) return fail('Unknown page.');
-      deleteProperty(doc, msg.id, msg.propertyId);
-      await afterMutation(doc.key);
-      return ok();
-    }
-
-    case 'panel:labelParts': {
-      // parts are picked in select mode, so switch it on first
-      const tab = await activeTab(msg.tabId);
-      const origin = tab?.url ? originOf(tab.url) : null;
-      if (!tab?.id || !tab.url || !origin) return fail('Open an http(s) page first.');
-      const state = ensureTab(tab.id, origin, tab.url, tab.title ?? '');
-      if (!state.selecting) {
-        state.selecting = true;
-        persistTabs();
-        await pushSync(tab.id);
-        broadcast(pageKeyOf(tab.url));
+      if (!doc || !setKind(doc, msg.id, msg.kind)) return fail('Unknown element.');
+      const component = doc.components[msg.id];
+      const origin = originOf(doc.url);
+      if (origin) {
+        // the learned example follows: this is what look-alikes will be suggested as
+        await updateLearned(origin, (l) =>
+          moveExample(
+            l,
+            component.signature,
+            component.name,
+            component.name,
+            Date.now(),
+            component.variant,
+            component.kind,
+          ),
+        );
       }
-      void sendToTab(tab.id, { type: 'parts', id: msg.id });
-      return ok(tab.id);
+      await afterMutation(doc.key);
+      return ok();
     }
 
     case 'panel:setParent': {

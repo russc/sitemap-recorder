@@ -1,27 +1,10 @@
-<div class="pop" role="dialog" aria-label="Name this component">
+<div class="pop" role="dialog" aria-label="Name this element">
   <div class="pop-title"></div>
-  <input class="name" type="text" placeholder="Component name, e.g. Product Card" />
 
-  <div class="component-only">
-    <input class="variant" type="text" placeholder="Variant (optional), e.g. Horizontal" />
-    <label class="area">
-      <input type="checkbox" />
-      <span>Content area (holds other components, has no parts)</span>
-    </label>
-  </div>
+  <div class="kinds" role="radiogroup" aria-label="What is it?"></div>
 
-  <label class="part-only part-type">
-    Type
-    <select class="ptype">
-      <option value="image">Image</option>
-      <option value="icon">Icon</option>
-      <option value="text">Text</option>
-      <option value="button">Button</option>
-      <option value="link">Link</option>
-      <option value="input">Input</option>
-      <option value="other">Other</option>
-    </select>
-  </label>
+  <input class="name" type="text" placeholder="Name, e.g. Product Card" />
+  <input class="variant" type="text" placeholder="Variant (optional), e.g. Horizontal" />
 
   <label class="similar" hidden>
     <input type="checkbox" checked />
@@ -31,8 +14,9 @@
     <button class="delete danger" type="button" hidden>Delete</button>
     <span class="spacer"></span>
     <button class="cancel" type="button">Cancel</button>
-    <button class="save" type="button">Save</button>
-    <button class="next primary" type="button">Save &amp; label parts &rarr;</button>
+    <button class="save primary" type="button">Save</button>
   </div>
-  <div class="pop-hint"></div>
+  <div class="pop-hint">
+    Alt+1 / 2 / 3: content area, component, property &middot; Enter: save &middot; Esc: cancel
+  </div>
 </div>

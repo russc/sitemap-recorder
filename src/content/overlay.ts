@@ -5,13 +5,18 @@
  */
 import { HEATMAP_HOST_ID } from './dom';
 import css from './overlay.css';
+import type { ElementKind } from '../shared/types';
+import { kindIconSvg } from '../shared/kinds';
 import { Popover } from './popover';
 
-/** labelled parts narrower than this get their label beside them instead of on top of them */
-const NARROW_LABELED = 110;
-
 export type BoxKind =
-  'hover' | 'selected' | 'suggestion' | 'focus' | 'similar' | 'highlight' | 'part' | 'labeled';
+  | 'hover'
+  | 'suggestion'
+  | 'focus'
+  | 'similar'
+  | 'highlight'
+  /** marked elements, coloured by what they were marked as */
+  | ElementKind;
 
 export interface Box {
   x: number;
@@ -19,8 +24,10 @@ export interface Box {
   w: number;
   h: number;
   kind: BoxKind;
-  /** small caption above the box (the component name, "Card?", the tag...) */
+  /** small caption above the box (the name, "Card?", the tag...) */
   label?: string;
+  /** shows this kind's icon in front of the caption */
+  icon?: ElementKind;
 }
 
 export class Overlay {
@@ -75,8 +82,12 @@ export class Overlay {
   draw(boxes: Box[]) {
     while (this.pool.length < boxes.length) {
       const div = document.createElement('div');
-      div.append(document.createElement('span'));
-      (div.firstElementChild as HTMLElement).className = 'badge';
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.append(document.createElement('span'), document.createElement('span'));
+      (badge.firstElementChild as HTMLElement).className = 'ico';
+      (badge.lastElementChild as HTMLElement).className = 'txt';
+      div.append(badge);
       this.layer.appendChild(div);
       this.pool.push(div);
     }
@@ -86,12 +97,15 @@ export class Overlay {
         div.style.display = 'none';
         return;
       }
-      const narrow = box.kind === 'labeled' && box.w < NARROW_LABELED;
-      div.className = `box ${box.kind}${narrow ? ' narrow' : ''}`;
+      div.className = `box ${box.kind}`;
       div.style.cssText = `display:block;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;`;
       const badge = div.firstElementChild as HTMLElement;
-      badge.textContent = box.label ?? '';
-      badge.style.display = box.label ? 'block' : 'none';
+      const ico = badge.firstElementChild as HTMLElement;
+      const txt = badge.lastElementChild as HTMLElement;
+      txt.textContent = box.label ?? '';
+      ico.innerHTML = box.icon ? kindIconSvg(box.icon, 12, '#fff') : '';
+      ico.style.display = box.icon ? 'inline-block' : 'none';
+      badge.style.display = box.label || box.icon ? 'block' : 'none';
     });
   }
 

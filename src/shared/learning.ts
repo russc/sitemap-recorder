@@ -15,7 +15,7 @@ import {
   similarity,
   MEDIUM_CONFIDENCE,
 } from './signature';
-import { LearnedExample, nameKey } from './types';
+import { ElementKind, LearnedExample, nameKey } from './types';
 
 export interface Suggestion {
   name: string;
@@ -23,6 +23,8 @@ export interface Suggestion {
   confidence: Confidence;
   /** the variant that was used with this name for the closest example */
   variant?: string;
+  /** what the closest example was marked as */
+  kind?: ElementKind;
   /** other names that were also used for similar elements, most frequent first */
   alternatives: string[];
 }
@@ -37,12 +39,14 @@ function upsert(
   now: number,
   change: (example: LearnedExample) => void,
   variant?: string,
+  kind?: ElementKind,
 ): LearnedExample[] {
   const id = exampleId(signature, name);
   const existing = learned.find((e) => e.id === id);
   if (existing) {
     const next = { ...existing, name, lastSeen: now };
     if (variant !== undefined) next.variant = variant || undefined;
+    if (kind) next.kind = kind;
     change(next);
     return learned.map((e) => (e.id === id ? next : e));
   }
@@ -55,6 +59,7 @@ function upsert(
     lastSeen: now,
   };
   if (variant) created.variant = variant;
+  if (kind) created.kind = kind;
   change(created);
   return [...learned, created];
 }
@@ -66,6 +71,7 @@ export function recordAccepted(
   name: string,
   now = Date.now(),
   variant?: string,
+  kind?: ElementKind,
 ): LearnedExample[] {
   return upsert(
     learned,
@@ -76,6 +82,7 @@ export function recordAccepted(
       e.accepted += 1;
     },
     variant,
+    kind,
   );
 }
 
@@ -112,6 +119,7 @@ export function renameExamples(
         target.rejected += e.rejected;
       },
       e.variant,
+      e.kind,
     );
   }
   return result;
@@ -134,6 +142,7 @@ export function mergeExamples(a: LearnedExample[], b: LearnedExample[]): Learned
         target.rejected += e.rejected;
       },
       e.variant,
+      e.kind,
     );
   }
   return result;
@@ -150,7 +159,7 @@ const REJECT_SIMILARITY = 0.95;
 export function suggest(learned: LearnedExample[], signature: Signature): Suggestion | null {
   const byName = new Map<
     string,
-    { name: string; variant?: string; score: number; accepted: number }
+    { name: string; variant?: string; kind?: ElementKind; score: number; accepted: number }
   >();
 
   for (const e of learned) {
@@ -160,7 +169,13 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
     const key = nameKey(e.name);
     const current = byName.get(key);
     if (!current || score > current.score) {
-      byName.set(key, { name: e.name, variant: e.variant, score, accepted: e.accepted });
+      byName.set(key, {
+        name: e.name,
+        variant: e.variant,
+        kind: e.kind,
+        score,
+        accepted: e.accepted,
+      });
     } else if (score === current.score) {
       current.accepted += e.accepted;
     }
@@ -186,6 +201,7 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
   return {
     name: best.name,
     variant: best.variant,
+    kind: best.kind,
     score: best.score,
     confidence,
     alternatives: ranked.slice(1).map((c) => c.name),
@@ -203,12 +219,13 @@ export function moveExample(
   to: string,
   now = Date.now(),
   variant?: string,
+  kind?: ElementKind,
 ): LearnedExample[] {
   const id = exampleId(signature, from);
   const updated = learned
     .map((e) => (e.id === id ? { ...e, accepted: Math.max(0, e.accepted - 1) } : e))
     .filter((e) => e.accepted > 0 || e.rejected > 0);
-  return recordAccepted(updated, signature, to, now, variant);
+  return recordAccepted(updated, signature, to, now, variant, kind);
 }
 
 /** Two copies of the same example (for example site and shared) count once: the larger one wins. */

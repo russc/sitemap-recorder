@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deleteExample,
   mergeExamples,
+  moveExample,
   recordAccepted,
   recordRejected,
   renameExamples,
@@ -51,6 +52,14 @@ describe('learning', () => {
     expect(suggest(learned, card)).toMatchObject({ name: 'Product Card', confidence: 'high' });
     expect(suggest(learned, cardVariant)?.name).toBe('Product Card');
     expect(suggest(learned, banner)).toBeNull();
+  });
+
+  it('suggests what it was marked as, and follows a change of kind', () => {
+    let learned = recordAccepted([], card, 'Title', 1, undefined, 'property');
+    expect(suggest(learned, card)).toMatchObject({ name: 'Title', kind: 'property' });
+    learned = moveExample(learned, card, 'Title', 'Title', 2, undefined, 'component');
+    expect(suggest(learned, card)).toMatchObject({ kind: 'component' });
+    expect(learned).toHaveLength(1);
   });
 
   it('counts repeated acceptance on one example', () => {

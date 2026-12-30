@@ -3,13 +3,10 @@ import { moveExample, recordAccepted, recordRejected } from '../shared/learning'
 import type { ContentMsg, ContentReply } from '../shared/messages';
 import {
   addComponent,
-  addProperty,
-  copyProperties,
   deleteComponent,
-  deleteProperty,
   patchComponent,
   renameComponent,
-  setContentArea,
+  setKind,
   setParent,
   setVariant,
 } from '../shared/doc';
@@ -39,7 +36,6 @@ export async function handleContent(
   switch (msg.type) {
     case 'component:add': {
       const ids: string[] = [];
-      const created: string[] = [];
       for (const draft of msg.drafts) {
         const result = addComponent(doc, draft);
         if (!result.ok) return { error: result.error };
@@ -48,14 +44,21 @@ export async function handleContent(
         ids.push(component.id);
 
         if (result.created) {
-          created.push(component.id);
           await updateLearned(origin, (l) =>
-            recordAccepted(l, draft.signature, draft.name, Date.now(), draft.variant),
+            recordAccepted(l, draft.signature, draft.name, Date.now(), draft.variant, draft.kind),
           );
         } else if (result.previousName && nameKey(result.previousName) !== nameKey(draft.name)) {
           const previous = result.previousName;
           await updateLearned(origin, (l) =>
-            moveExample(l, draft.signature, previous, draft.name, Date.now(), draft.variant),
+            moveExample(
+              l,
+              draft.signature,
+              previous,
+              draft.name,
+              Date.now(),
+              draft.variant,
+              draft.kind,
+            ),
           );
         }
       }
@@ -72,9 +75,10 @@ export async function handleContent(
       const result = renameComponent(doc, msg.id, msg.name);
       if (!result.ok) return { error: result.error };
       const { component, previousName } = result;
+      const previousKind = component.kind;
       if (msg.variant !== undefined) setVariant(doc, msg.id, msg.variant);
-      if (msg.contentArea !== undefined) setContentArea(doc, msg.id, msg.contentArea);
-      if (nameKey(previousName) !== nameKey(component.name)) {
+      if (msg.kind) setKind(doc, msg.id, msg.kind);
+      if (nameKey(previousName) !== nameKey(component.name) || previousKind !== component.kind) {
         await updateLearned(origin, (l) =>
           moveExample(
             l,
@@ -83,30 +87,12 @@ export async function handleContent(
             component.name,
             Date.now(),
             component.variant,
+            component.kind,
           ),
         );
       }
       await afterMutation(key);
       return { sync: await buildSync(state) };
-    }
-
-    case 'property:add': {
-      const result = addProperty(doc, msg.componentId, msg.property);
-      if (!result.ok) return { error: result.error };
-      await afterMutation(key);
-      return { sync: await buildSync(state) };
-    }
-
-    case 'property:delete': {
-      deleteProperty(doc, msg.componentId, msg.propertyId);
-      await afterMutation(key);
-      return { sync: await buildSync(state) };
-    }
-
-    case 'property:apply': {
-      const changed = copyProperties(doc, msg.fromId, msg.toIds);
-      await afterMutation(key);
-      return { ids: changed, sync: await buildSync(state) };
     }
 
     case 'component:delete': {

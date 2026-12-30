@@ -1,6 +1,6 @@
 /** Click, change and hover handlers for the side panel (event delegation on #app). */
 import type { PanelMsg } from '../shared/messages';
-import type { PropertyType } from '../shared/types';
+import type { ElementKind } from '../shared/types';
 import { call, refresh, store, toast } from './store';
 
 // ---------------------------------------------------------------- clicks
@@ -35,12 +35,8 @@ export async function onClick(event: MouseEvent) {
       });
       break;
 
-    case 'comp-parts':
-      await call({ type: 'panel:labelParts', tabId: tab.id, id });
-      break;
-
-    case 'prop-delete':
-      await call({ type: 'panel:deleteProperty', key, id, propertyId: button.dataset.prop! });
+    case 'set-kind':
+      await call({ type: 'panel:setKind', key, id, kind: button.dataset.kind as ElementKind });
       break;
 
     case 'comp-delete':
@@ -111,27 +107,6 @@ function messageForField(key: string, input: HTMLInputElement): PanelMsg | null 
   }
   if (data.compVariant !== undefined) {
     return { type: 'panel:setVariant', key, id: data.compVariant, variant: input.value };
-  }
-  if (data.compArea !== undefined) {
-    return { type: 'panel:setContentArea', key, id: data.compArea, contentArea: input.checked };
-  }
-  if (data.propName && data.comp) {
-    return {
-      type: 'panel:renameProperty',
-      key,
-      id: data.comp,
-      propertyId: data.propName,
-      name: input.value,
-    };
-  }
-  if (data.propType && data.comp) {
-    return {
-      type: 'panel:renameProperty',
-      key,
-      id: data.comp,
-      propertyId: data.propType,
-      propertyType: input.value as PropertyType,
-    };
   }
   if (data.compParent !== undefined && data.compParent !== '') {
     return { type: 'panel:setParent', key, id: data.compParent, parentId: input.value || null };

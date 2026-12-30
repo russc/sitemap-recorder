@@ -5,20 +5,18 @@
  * Chrome allows about two captures per second, so tiles are taken with a pause between them.
  */
 import { getDoc } from './state';
-import { buildExportJson, numberParts } from '../shared/export';
+import { buildExportJson } from '../shared/export';
+import { KINDS, KIND_ORDER } from '../shared/kinds';
 import type { ExportItem, ExportPrep, ExportResult } from '../shared/messages';
 import { broadcast, sendToTab } from './messaging';
 import { runtime } from './state';
-import { componentTitle, type PageDoc } from '../shared/types';
+import { componentTitle, type ElementKind } from '../shared/types';
 
 const MIN_GAP_MS = 600;
 /** longest picture side in device pixels (the canvas limit is a bit above this) */
 const MAX_SIDE = 16000;
 /** pages taller than this (CSS pixels) are cut off */
 const MAX_PAGE_HEIGHT = 20000;
-const LEGEND_WIDTH = 280;
-
-const COLORS = { area: '#2563eb', component: '#16a34a', part: '#7c3aed' } as const;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let lastCapture = 0;
@@ -62,11 +60,6 @@ function baseName(url: string, now: Date) {
 
 // ------------------------------------------------------------------ drawing
 
-interface LegendGroup {
-  title: string;
-  lines: { n: number; text: string }[];
-}
-
 interface Tag {
   x: number;
   y: number;
@@ -76,48 +69,59 @@ interface Tag {
 const hits = (a: Tag, b: Tag) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+const TAG_HEIGHT = 18;
+const ICON_SIZE = 12;
+
+/** The kind's icon as a white outline inside a tag. */
+function drawIcon(ctx: OffscreenCanvasRenderingContext2D, kind: ElementKind, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(ICON_SIZE / 24, ICON_SIZE / 24);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  ctx.stroke(new Path2D(KINDS[kind].icon));
+  ctx.restore();
+}
+
 /**
- * Draws boxes, name tags (areas and components) and numbered badges (parts) on the
- * stitched page, then the legend of the numbered parts on the right. Coordinates are CSS
- * pixels; the context is already scaled.
+ * Draws a box for every marked element (colour by kind, content areas dashed) and a tag with
+ * the kind's icon and the name on the top-left edge of each. Tags that would overlap another
+ * tag are nudged to the right. Coordinates are CSS pixels; the context is already scaled.
  */
 function drawMarks(
   ctx: OffscreenCanvasRenderingContext2D,
   items: ExportItem[],
   pageWidth: number,
   pageHeight: number,
-  legend: LegendGroup[],
-  partNumbers: Map<string, number>,
 ) {
   const placed: Tag[] = [];
-  const order: ExportItem['kind'][] = ['area', 'component', 'part'];
-  const visible = items.filter((i) => i.rect.y < pageHeight && i.rect.w > 1 && i.rect.h > 1);
+  // larger things first, so the smaller things inside them stay on top and keep their tag spot
+  const visible = KIND_ORDER.flatMap((kind) =>
+    items.filter((i) => i.kind === kind && i.rect.y < pageHeight && i.rect.w > 1 && i.rect.h > 1),
+  );
 
   ctx.font = '600 11px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.textBaseline = 'middle';
 
-  for (const kind of order) {
-    for (const item of visible.filter((i) => i.kind === kind)) {
-      const { x, y, w, h } = item.rect;
-      const color = COLORS[kind];
-      ctx.save();
-      ctx.fillStyle = color;
-      ctx.globalAlpha = kind === 'area' ? 0.06 : 0.09;
-      ctx.fillRect(x, y, w, h);
-      ctx.restore();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.setLineDash(kind === 'area' ? [6, 4] : []);
-      ctx.strokeRect(x, y, w, h);
-      ctx.setLineDash([]);
-    }
+  for (const item of visible) {
+    const { x, y, w, h } = item.rect;
+    const info = KINDS[item.kind];
+    ctx.fillStyle = info.tint;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = info.color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash(item.kind === 'area' ? [6, 4] : []);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
   }
 
-  // name tags sit on the top-left edge of their box, nudged right if another tag is there
-  for (const item of visible.filter((i) => i.kind !== 'part')) {
-    const text = componentTitle({ name: item.name, contentArea: item.kind === 'area' });
-    const w = Math.min(ctx.measureText(text).width + 12, 320);
-    const h = 16;
+  for (const item of visible) {
+    const text = componentTitle({ name: item.name, kind: item.kind });
+    const w = Math.min(ctx.measureText(text).width + ICON_SIZE + 16, 340);
+    const h = TAG_HEIGHT;
     const { x, y } = item.rect;
     const tag: Tag = { x, y: y >= h ? y - h : y, w, h };
     for (let guard = 0; guard < 20; guard++) {
@@ -132,73 +136,16 @@ function drawMarks(
       for (let guard = 0; guard < 20 && placed.some((p) => hits(tag, p)); guard++) tag.y += h + 2;
     }
     placed.push(tag);
-    ctx.fillStyle = COLORS[item.kind as 'area' | 'component'];
+    ctx.fillStyle = KINDS[item.kind].color;
     ctx.beginPath();
     ctx.roundRect(tag.x, tag.y, tag.w, tag.h, 3);
     ctx.fill();
+    drawIcon(ctx, item.kind, tag.x + 5, tag.y + (tag.h - ICON_SIZE) / 2);
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
-    ctx.fillText(text, tag.x + 6, tag.y + tag.h / 2 + 0.5, tag.w - 8);
-  }
-
-  // numbered badges on the top-left corner of each part
-  ctx.textAlign = 'center';
-  for (const item of visible.filter((i) => i.kind === 'part')) {
-    const n = partNumbers.get(item.id);
-    if (!n) continue;
-    const text = String(n);
-    const d = Math.max(16, ctx.measureText(text).width + 8);
-    const badge: Tag = { x: item.rect.x - 2, y: item.rect.y - 2, w: d, h: 16 };
-    for (let guard = 0; guard < 20; guard++) {
-      const other = placed.find((p) => hits(badge, p));
-      if (!other) break;
-      badge.x = other.x + other.w + 2;
-    }
-    placed.push(badge);
-    ctx.fillStyle = COLORS.part;
-    ctx.beginPath();
-    ctx.roundRect(badge.x, badge.y, badge.w, badge.h, 8);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.fillText(text, badge.x + badge.w / 2, badge.y + badge.h / 2 + 0.5);
-  }
-
-  // the legend of numbered parts, to the right of the page
-  if (!legend.length) return;
-  const x0 = pageWidth + 16;
-  let y = 20;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#111827';
-  ctx.font = '700 13px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('Parts', x0, y);
-  y += 22;
-  for (const group of legend) {
-    ctx.font = '600 12px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillStyle = '#065f46';
-    ctx.fillText(group.title, x0, y, LEGEND_WIDTH - 32);
-    y += 20;
-    for (const line of group.lines) {
-      ctx.fillStyle = COLORS.part;
-      ctx.beginPath();
-      ctx.roundRect(x0, y - 8, 22, 16, 8);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = '600 11px system-ui, -apple-system, Segoe UI, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(String(line.n), x0 + 11, y + 0.5);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#111827';
-      ctx.font = '12px system-ui, -apple-system, Segoe UI, sans-serif';
-      ctx.fillText(line.text, x0 + 30, y, LEGEND_WIDTH - 62);
-      y += 22;
-    }
-    y += 8;
+    ctx.fillText(text, tag.x + ICON_SIZE + 10, tag.y + tag.h / 2 + 0.5, tag.w - ICON_SIZE - 14);
   }
 }
-
-/** Height in CSS pixels the legend needs. */
-const legendHeight = (legend: { lines: unknown[] }[]) =>
-  legend.length ? 20 + 22 + legend.reduce((sum, g) => sum + 20 + g.lines.length * 22 + 8, 0) : 0;
 
 // ------------------------------------------------------------------ the export
 
@@ -252,15 +199,11 @@ async function capture(
   }
 
   const dpr = tiles[0].bitmap.width / vw;
-  const legendGroups = legendOf(doc);
-  const hasLegend = legendGroups.length > 0;
-  const outWidth = vw + (hasLegend ? LEGEND_WIDTH : 0);
-  const outHeight = Math.max(pageHeight, legendHeight(legendGroups));
-  const scale = Math.min(dpr, MAX_SIDE / outHeight, MAX_SIDE / outWidth);
+  const scale = Math.min(dpr, MAX_SIDE / pageHeight, MAX_SIDE / vw);
 
-  const canvas = new OffscreenCanvas(Math.round(outWidth * scale), Math.round(outHeight * scale));
+  const canvas = new OffscreenCanvas(Math.round(vw * scale), Math.round(pageHeight * scale));
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = hasLegend ? '#f3f4f6' : '#ffffff';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.fillStyle = '#ffffff';
@@ -270,10 +213,7 @@ async function capture(
     bitmap.close();
   }
 
-  const partNumbers = new Map(
-    numberParts(doc).map((p) => [`${p.component.id}|${p.property.id}`, p.n]),
-  );
-  drawMarks(ctx, prep.items, vw, pageHeight, legendGroups, partNumbers);
+  drawMarks(ctx, prep.items, vw, pageHeight);
 
   const png = await canvas.convertToBlob({ type: 'image/png' });
   const now = new Date();
@@ -311,19 +251,4 @@ async function capture(
     scale,
     data: returnData ? { png: pngUrl, json: jsonUrl } : undefined,
   };
-}
-
-/** The numbered parts grouped by component, for the legend. */
-function legendOf(doc: PageDoc): LegendGroup[] {
-  const groups = new Map<string, LegendGroup>();
-  for (const part of numberParts(doc)) {
-    const c = part.component;
-    const group = groups.get(c.id) ?? {
-      title: c.variant ? `${c.name} (${c.variant})` : c.name,
-      lines: [],
-    };
-    group.lines.push({ n: part.n, text: `${part.property.name} (${part.property.type})` });
-    groups.set(c.id, group);
-  }
-  return [...groups.values()];
 }

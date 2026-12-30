@@ -1,36 +1,27 @@
 /** The naming popover shown next to a picked element (lives inside the overlay's shadow root). */
-import type { PropertyType } from '../shared/types';
+import { KINDS, KIND_ORDER, kindIconSvg } from '../shared/kinds';
+import type { ElementKind } from '../shared/types';
 import template from './popover.html';
-
-/** What the popover is for: a new or existing component, or a part (property) inside one. */
-export type PopoverMode = 'new' | 'edit' | 'part';
 
 export interface PopoverResult {
   name: string;
+  kind: ElementKind;
   similar: boolean;
   variant: string;
-  /** only meaningful for components */
-  contentArea: boolean;
-  /** only meaningful for parts */
-  type: PropertyType;
 }
 
 export interface PopoverOptions {
-  mode: PopoverMode;
+  /** an existing mark is being edited (it can be deleted) */
+  editing: boolean;
   /** screen box of the element, used to place the popover next to it */
   anchor: { x: number; y: number; w: number; h: number };
   name: string;
   variant: string;
-  contentArea?: boolean;
-  /** type preselected for a part */
-  partType: PropertyType;
+  kind: ElementKind;
   /** how many look-alike elements would get the same name */
   similarCount: number;
   onSimilarHover: (on: boolean) => void;
-  /** save (a part with an empty name is simply left unlabelled) */
   onSave: (result: PopoverResult) => void;
-  /** components: save and go on to label their parts */
-  onNext: (result: PopoverResult) => void;
   onDelete?: () => void;
   onCancel: () => void;
 }
@@ -40,6 +31,7 @@ const MARGIN = 8;
 export class Popover {
   private root: HTMLElement | null = null;
   private options: PopoverOptions | null = null;
+  private kind: ElementKind = 'component';
   /** the field that last had the cursor, to give it back after the overlay was hidden */
   private lastFocused: HTMLElement | null = null;
 
@@ -56,6 +48,7 @@ export class Popover {
   open(options: PopoverOptions) {
     this.close();
     this.options = options;
+    this.kind = options.kind;
     const holder = document.createElement('div');
     holder.innerHTML = template;
     const root = holder.firstElementChild as HTMLElement;
@@ -102,31 +95,33 @@ export class Popover {
 
   private fill() {
     const o = this.options!;
-    const isPart = o.mode === 'part';
-    const titles = { new: 'Name this component', edit: 'Edit component', part: 'Label this part' };
-    this.$('.pop-title').textContent = titles[o.mode];
-    this.input().placeholder = isPart
-      ? 'Property name, e.g. Image, Title'
-      : 'Component name, e.g. Product Card';
+    this.$('.pop-title').textContent = o.editing ? 'Edit this element' : 'What is this?';
+
+    // one button per kind, each in its colour with its icon
+    const picker = this.$('.kinds');
+    for (const kind of KIND_ORDER) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kind';
+      button.dataset.kind = kind;
+      button.setAttribute('role', 'radio');
+      button.title = `${KINDS[kind].label} (Alt+${KIND_ORDER.indexOf(kind) + 1})`;
+      button.innerHTML = `${kindIconSvg(kind, 18)}<span>${KINDS[kind].label}</span>`;
+      button.onclick = () => this.setKind(kind);
+      button.onkeydown = (event) => this.onKey(event);
+      button.onkeyup = (event) => event.stopPropagation();
+      picker.append(button);
+    }
 
     const input = this.input();
     if (!input.value) input.value = o.name;
     input.onkeydown = (event) => this.onKey(event);
     input.onkeyup = (event) => event.stopPropagation();
 
-    // component-only and part-only rows
-    this.$('.component-only').hidden = isPart;
-    this.$('.part-only').hidden = !isPart;
     const variant = this.variantInput();
     if (!variant.value) variant.value = o.variant;
     variant.onkeydown = (event) => this.onKey(event);
     variant.onkeyup = (event) => event.stopPropagation();
-    this.$<HTMLSelectElement>('select.ptype').value = o.partType;
-
-    // Enter and Esc work from the type dropdown too, not just the text inputs
-    const select = this.$<HTMLSelectElement>('select.ptype');
-    select.onkeydown = (event) => this.onKey(event);
-    select.onkeyup = (event) => event.stopPropagation();
 
     const similar = this.$<HTMLLabelElement>('label.similar');
     similar.hidden = o.similarCount < 1;
@@ -135,66 +130,56 @@ export class Popover {
     similar.onmouseenter = () => o.onSimilarHover(true);
     similar.onmouseleave = () => o.onSimilarHover(false);
 
-    const area = this.areaInput();
-    area.checked = !!o.contentArea;
-    area.onchange = () => this.syncButtons();
-    area.onkeydown = (event) => this.onKey(event);
-    area.onkeyup = (event) => event.stopPropagation();
-
     const remove = this.$<HTMLButtonElement>('button.delete');
-    remove.hidden = !o.onDelete;
+    remove.hidden = !o.editing;
     remove.onclick = () => o.onDelete?.();
-    const button = (name: string) => this.$<HTMLButtonElement>(`button.${name}`);
-    button('cancel').onclick = () => o.onCancel();
-    button('save').onclick = () => this.submit(o.onSave);
-    button('next').onclick = () => this.submit(o.onNext);
-    this.syncButtons();
+    this.$<HTMLButtonElement>('button.cancel').onclick = () => o.onCancel();
+    this.$<HTMLButtonElement>('button.save').onclick = () => this.submit();
+    this.setKind(this.kind);
   }
 
-  private areaInput() {
-    return this.$<HTMLInputElement>('.area input');
-  }
-
-  /** Parts only save; a content area has no parts, so a component's "label parts" button goes away. */
-  private syncButtons() {
-    const o = this.options!;
-    const isPart = o.mode === 'part';
-    const contentArea = this.areaInput().checked;
-    this.$<HTMLButtonElement>('button.next').hidden = isPart || contentArea;
-    this.$('.pop-hint').textContent = isPart
-      ? 'Enter: save, Esc: cancel'
-      : contentArea
-        ? 'Enter: save, Esc: cancel'
-        : 'Enter: save and label its parts, Esc: cancel';
+  private setKind(kind: ElementKind) {
+    this.kind = kind;
+    for (const button of this.root!.querySelectorAll<HTMLButtonElement>('button.kind')) {
+      const on = button.dataset.kind === kind;
+      const info = KINDS[button.dataset.kind as ElementKind];
+      button.setAttribute('aria-checked', String(on));
+      button.style.background = on ? info.color : '#fff';
+      button.style.borderColor = on ? info.color : '#e5e7eb';
+      button.style.color = on ? '#fff' : info.color;
+    }
+    // a variant only makes sense for a component
+    this.variantInput().hidden = kind !== 'component';
   }
 
   private onKey(event: KeyboardEvent) {
     event.stopPropagation();
-    if (event.key === 'Enter') this.submit(this.nextCallback());
-    else if (event.key === 'Escape') this.options!.onCancel();
+    // Alt+1/2/3 pick the kind (event.code: Alt+digit types other characters on a Mac)
+    const digit = /^Digit([1-3])$/.exec(event.code);
+    if (event.altKey && digit) {
+      event.preventDefault();
+      this.setKind(KIND_ORDER[Number(digit[1]) - 1]);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.submit();
+    } else if (event.key === 'Escape') this.options!.onCancel();
   }
 
-  /** What Enter does: parts and content areas save; other components go on to label their parts. */
-  private nextCallback() {
-    const o = this.options!;
-    return o.mode === 'part' || this.areaInput().checked ? o.onSave : o.onNext;
-  }
-
-  /** Hand the typed values to a button's callback. A component needs a name; a skipped part does not. */
-  private submit(callback?: (result: PopoverResult) => void) {
+  /** Hand the typed values to the save callback. An element needs a name. */
+  private submit() {
     const name = this.input().value.trim();
-    const isPart = this.options!.mode === 'part';
-    if (!name && !isPart) {
+    if (!name) {
       this.input().focus();
       return;
     }
     const similar = this.$<HTMLInputElement>('label.similar input');
-    callback?.({
+    this.options!.onSave({
       name,
+      kind: this.kind,
       similar: !this.$('label.similar').hidden && similar.checked,
-      variant: this.variantInput().value.trim(),
-      contentArea: this.areaInput().checked,
-      type: this.$<HTMLSelectElement>('select.ptype').value as PropertyType,
+      variant: this.kind === 'component' ? this.variantInput().value.trim() : '',
     });
   }
 

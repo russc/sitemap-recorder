@@ -1,12 +1,9 @@
 /** The page view: suggestions and the tree of what is marked on the page. */
 import { ComponentTreeNode, componentTree } from '../../shared/doc';
 import type { SuggestionItem } from '../../shared/messages';
-import {
-  PROPERTY_TYPES,
-  componentTitle,
-  type ComponentInstance,
-  type ComponentProperty,
-} from '../../shared/types';
+import type { ElementKind } from '../../shared/types';
+import { KINDS, KIND_ORDER, kindIconSvg } from '../../shared/kinds';
+import { componentTitle } from '../../shared/types';
 import { esc } from '../html';
 import { isOpen } from '../store';
 import type { ViewContext } from './context';
@@ -16,8 +13,9 @@ import type { ViewContext } from './context';
 function suggestionRow(item: SuggestionItem): string {
   const detail = [item.tag, item.text ? `"${item.text}"` : ''].filter(Boolean).join(' ');
   return `
-    <div class="item" data-highlight="${esc(item.id)}">
+    <div class="item" data-highlight="${esc(item.id)}" style="border-left:4px solid ${KINDS[item.kind].color}">
       <div class="grow" title="${esc(detail)}">
+        <span class="kind-chip" style="background:${KINDS[item.kind].color}" title="${KINDS[item.kind].label}">${kindIconSvg(item.kind, 12, '#fff')}</span>
         <b>${esc(item.name)}</b>${item.variant ? ` <span class="pill">${esc(item.variant)}</span>` : ''}
         <span class="pill ${item.confidence === 'high' ? 'ok' : ''}">${item.confidence}</span>
         <span class="muted">${esc(detail)}</span>
@@ -36,7 +34,7 @@ function suggestionsView(ctx: ViewContext): string {
          <button data-act="reject-all">Reject all</button>
        </div>
        <div class="list">${items.map(suggestionRow).join('')}</div>`
-    : '<div class="muted">Nothing to suggest yet. Name some components and look-alikes will show up here.</div>';
+    : '<div class="muted">Nothing to suggest yet. Mark some elements and look-alikes will show up here.</div>';
 
   return `
     <details data-section="suggestions" ${isOpen('suggestions')}>
@@ -47,48 +45,23 @@ function suggestionsView(ctx: ViewContext): string {
 
 // ---------------------------------------------------------------- components of the working page
 
-function propertyRow(component: ComponentInstance, property: ComponentProperty): string {
-  const types = PROPERTY_TYPES.map(
-    (type) =>
-      `<option value="${type}" ${type === property.type ? 'selected' : ''}>${type}</option>`,
-  ).join('');
-  return `
-    <div class="property">
-      <input type="text" data-prop-name="${esc(property.id)}" data-comp="${esc(component.id)}"
-             value="${esc(property.name)}" title="Property name">
-      <select data-prop-type="${esc(property.id)}" data-comp="${esc(component.id)}">${types}</select>
-      <button class="small danger" data-act="prop-delete" data-id="${esc(component.id)}"
-              data-prop="${esc(property.id)}" title="Remove this property">&#10005;</button>
-    </div>`;
-}
-
-/** Variant and the labelled parts of one component. */
-function componentDetails(component: ComponentInstance): string {
-  const variant = `
-    <input type="text" data-comp-variant="${esc(component.id)}" value="${esc(component.variant ?? '')}"
-           placeholder="Variant (e.g. Horizontal)">`;
-
-  const area = `
-    <label class="row">
-      <input type="checkbox" data-comp-area="${esc(component.id)}" ${component.contentArea ? 'checked' : ''}>
-      Content area
-    </label>`;
-  // a content area holds other components; only components have parts
-  if (component.contentArea) return variant + area;
-
-  const properties = (component.properties ?? []).map((p) => propertyRow(component, p)).join('');
-  const label = component.properties?.length ? 'Edit parts' : 'Label parts';
-  return `
-    ${variant}
-    ${area}
-    ${properties ? `<div class="properties">${properties}</div>` : ''}
-    <button class="small" data-act="comp-parts" data-id="${esc(component.id)}">${label}</button>`;
+/** The three kind buttons of a row: the current one is filled with its colour. */
+function kindButtons(id: string, current: ElementKind): string {
+  return `<div class="kinds">${KIND_ORDER.map((kind) => {
+    const info = KINDS[kind];
+    const on = kind === current;
+    return `<button class="kindbtn ${on ? 'on' : ''}" data-act="set-kind" data-id="${esc(id)}" data-kind="${kind}"
+              style="--kc:${info.color}" title="${info.label}" aria-pressed="${on}">
+              ${kindIconSvg(kind, 14)}<span>${info.label}</span></button>`;
+  }).join('')}</div>`;
 }
 
 function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number): string {
   const c = node.component;
-  const others = Object.values(ctx.doc.components)
-    .filter((o) => o.id !== c.id)
+  const info = KINDS[c.kind];
+  // only content areas and components can hold things
+  const holders = Object.values(ctx.doc.components)
+    .filter((o) => o.id !== c.id && o.kind !== 'property')
     .map(
       (o) =>
         `<option value="${esc(o.id)}" ${o.id === c.parentId ? 'selected' : ''}>${esc(componentTitle(o))}</option>`,
@@ -96,16 +69,22 @@ function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number):
     .join('');
 
   const row = `
-    <div class="item comp" data-highlight="${esc(c.id)}" style="margin-left:${depth * 14}px">
+    <div class="item comp" data-highlight="${esc(c.id)}"
+         style="margin-left:${depth * 14}px;border-left:4px solid ${info.color}">
       <div class="grow stack">
-        <input type="text" data-comp-name="${esc(c.id)}" value="${esc(c.name)}">
+        ${kindButtons(c.id, c.kind)}
+        <input type="text" data-comp-name="${esc(c.id)}" value="${esc(c.name)}" placeholder="Name">
+        ${
+          c.kind === 'component'
+            ? `<input type="text" data-comp-variant="${esc(c.id)}" value="${esc(c.variant ?? '')}"
+                      placeholder="Variant (e.g. Horizontal)">`
+            : ''
+        }
         <div class="muted small">
-          <span class="pill ${c.contentArea ? 'ok' : ''}">${c.contentArea ? 'content area' : 'component'}</span>
           &lt;${esc(c.tag)}&gt;${c.stale ? ' <span class="pill bad">not found on page</span>' : ''}
         </div>
-        ${componentDetails(c)}
         <select data-comp-parent="${esc(c.id)}" title="Inside">
-          <option value="">Not inside anything</option>${others}
+          <option value="">Not inside anything</option>${holders}
         </select>
       </div>
       <div class="stack">
@@ -121,8 +100,8 @@ function marksView(ctx: ViewContext): string {
     .map((n) => componentRow(ctx, n, 0))
     .join('');
   const hint = ctx.state.selecting
-    ? 'Click an outlined element on the page to name it.'
-    : 'Press "Select" to outline what can be marked on the page.';
+    ? 'Click any element on the page and say whether it is a content area, a component or a property.'
+    : 'Press "Select", then click elements on the page to mark them.';
 
   return `
     <details data-section="marks" ${isOpen('marks')} open>

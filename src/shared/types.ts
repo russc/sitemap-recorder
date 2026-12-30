@@ -1,8 +1,8 @@
 /**
  * Data model: the annotations of one page.
  *
- * A page holds elements you marked: content areas (regions that hold other
- * components), components (reusable pieces) and the parts inside a component.
+ * A page holds the elements you marked: content areas (regions that hold other
+ * things), components (reusable pieces) and properties (the details of a component).
  */
 import type { Signature } from './signature';
 
@@ -27,48 +27,22 @@ export interface Rect {
 
 // ---------------------------------------------------------------- annotations
 
-export type PropertyType = 'image' | 'icon' | 'text' | 'button' | 'link' | 'input' | 'other';
+/** What an element was marked as. */
+export type ElementKind = 'area' | 'component' | 'property';
 
-export const PROPERTY_TYPES: PropertyType[] = [
-  'image',
-  'icon',
-  'text',
-  'button',
-  'link',
-  'input',
-  'other',
-];
+export const ELEMENT_KINDS: ElementKind[] = ['area', 'component', 'property'];
 
-/** An element inside a component that you labelled, for example the "image" of a card. */
-export interface ComponentProperty {
-  id: string;
-  /** free-text name, unique within the component */
-  name: string;
-  type: PropertyType;
-  /**
-   * Where the element is, relative to the component's own element: child indexes
-   * through the composed tree (shadow roots included). Because it is not tied to
-   * one page's markup, it can be applied to look-alike components.
-   */
-  path: number[];
-  tag: string;
-  /** short text found inside, for recognising it */
-  text?: string;
-}
-
-/** A content area or a component: an element you named on the page. */
+/** An element you named on the page: a content area, a component or a property. */
 export interface ComponentInstance {
   id: string;
-  /** enclosing content area or component, if any */
+  /** what it was marked as */
+  kind: ElementKind;
+  /** enclosing content area or component, if any (a property never holds anything) */
   parentId?: string;
   /** free-text name chosen by you */
   name: string;
   /** free-text variant, for example "Horizontal" */
   variant?: string;
-  /** a region of the page that holds other components, shown as "Content Area - Name"; it has no parts */
-  contentArea?: boolean;
-  /** labelled parts of the component */
-  properties?: ComponentProperty[];
   tag: string;
   /** selectors to find the element again; the `css` one is the identity */
   selectors: Selector[];
@@ -98,6 +72,8 @@ export interface LearnedExample {
   id: string;
   signature: Signature;
   name: string;
+  /** what it was marked as, offered again when it is suggested */
+  kind?: ElementKind;
   /** the variant that went with this name, offered again when it is suggested */
   variant?: string;
   /** times you confirmed (or accepted a suggestion for) this signature with this name */
@@ -109,9 +85,9 @@ export interface LearnedExample {
 
 // ---------------------------------------------------------------- shared helpers
 
-/** What a component is called on screen: content areas are prefixed. */
-export const componentTitle = (c: { name: string; contentArea?: boolean }) =>
-  c.contentArea ? `Content Area - ${c.name}` : c.name;
+/** What a mark is called on screen: content areas are prefixed. */
+export const componentTitle = (c: { name: string; kind: ElementKind }) =>
+  c.kind === 'area' ? `Content Area - ${c.name}` : c.name;
 
 /** Normalizes a free-text name so "Product Card" and "product  card" count as one name. */
 export const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();

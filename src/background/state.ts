@@ -4,7 +4,7 @@
  * written to IndexedDB / chrome.storage and reloaded lazily.)
  */
 import { getDocRecord, putDocRecord } from '../shared/db';
-import { emptyDoc } from '../shared/doc';
+import { emptyDoc, normalizeDoc } from '../shared/doc';
 import { DEFAULT_SETTINGS, Settings, SuggestionItem } from '../shared/messages';
 import { pageKeyOf } from '../shared/page-key';
 import type { LearnedExample, PageDoc } from '../shared/types';
@@ -68,6 +68,7 @@ export async function getDoc(url: string, title = ''): Promise<PageDoc> {
   if (doc) return doc;
   doc = (await getDocRecord(key)) ?? emptyDoc(url, title);
   doc.components ??= {};
+  normalizeDoc(doc);
   docs.set(key, doc);
   return doc;
 }

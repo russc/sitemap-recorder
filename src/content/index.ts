@@ -59,8 +59,8 @@ function main() {
         select.applySync(msg.sync);
         break;
       case 'exportPrepare':
-        sendResponse(select.exportPrepare());
-        return false;
+        void select.exportPrepare().then((prep) => sendResponse(prep));
+        return true;
       case 'exportScroll':
         void select.exportScroll(msg.y, msg.hideFixed).then((y) => sendResponse(y));
         return true;
@@ -72,9 +72,6 @@ function main() {
         break;
       case 'suggestion':
         select.actOnSuggestions(msg.action, msg.ids);
-        break;
-      case 'parts':
-        select.labelParts(msg.id);
         break;
       case 'highlight':
         select.highlight(msg.id);

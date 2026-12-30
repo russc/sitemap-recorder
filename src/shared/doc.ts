@@ -1,19 +1,10 @@
 /**
- * Operations on the annotations of one page: add, rename, nest and delete
- * components and content areas, and label their parts.
+ * Operations on the annotations of one page: add, rename, change the kind of, nest and
+ * delete the marked elements (content areas, components and properties).
  */
 import { hash } from './hash';
 import { Signature } from './signature';
-import {
-  ComponentInstance,
-  ComponentProperty,
-  PROPERTY_TYPES,
-  PageDoc,
-  PropertyType,
-  Rect,
-  Selector,
-  nameKey,
-} from './types';
+import { ComponentInstance, ELEMENT_KINDS, ElementKind, PageDoc, Rect, Selector } from './types';
 import { pageKeyOf } from './page-key';
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -36,7 +27,8 @@ export const componentIdFor = (cssPath: string) => `c${hash(cssPath)}`;
 export interface AddComponentInput {
   name: string;
   variant?: string;
-  contentArea?: boolean;
+  /** defaults to a component */
+  kind?: ElementKind;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -52,10 +44,29 @@ export const cssOf = (selectors: Selector[]): string | undefined =>
 /** Variants are free text; blank means "no variant". */
 export const cleanVariant = (variant?: string): string | undefined => variant?.trim() || undefined;
 
-/** A content area has no parts, so turning one on drops any labelled parts. */
-function applyContentArea(component: ComponentInstance, on: boolean) {
-  component.contentArea = on || undefined;
-  if (on) component.properties = undefined;
+/** A property holds nothing: whatever sat inside it moves up to its own parent. */
+function applyKind(doc: PageDoc, component: ComponentInstance, kind: ElementKind) {
+  component.kind = kind;
+  if (kind === 'property') {
+    for (const other of Object.values(doc.components)) {
+      if (other.parentId === component.id) other.parentId = component.parentId;
+    }
+  }
+  const parent = component.parentId ? doc.components[component.parentId] : undefined;
+  if (parent?.kind === 'property') component.parentId = parent.parentId;
+}
+
+/** Marks written by earlier versions: area/component flag instead of a kind, parts dropped. */
+export function normalizeDoc(doc: PageDoc): PageDoc {
+  for (const c of Object.values(doc.components ?? {}) as (ComponentInstance & {
+    contentArea?: boolean;
+    properties?: unknown;
+  })[]) {
+    if (!ELEMENT_KINDS.includes(c.kind)) c.kind = c.contentArea ? 'area' : 'component';
+    delete c.contentArea;
+    delete c.properties;
+  }
+  return doc;
 }
 
 /**
@@ -68,7 +79,9 @@ export function addComponent(
   now = Date.now(),
 ): Result<{ component: ComponentInstance; created: boolean; previousName?: string }> {
   const name = input.name.trim();
-  if (!name) return { ok: false, error: 'A component needs a name.' };
+  if (!name) return { ok: false, error: 'Give it a name.' };
+  if (input.kind && !ELEMENT_KINDS.includes(input.kind))
+    return { ok: false, error: 'Unknown kind.' };
   const css = cssOf(input.selectors);
   if (!css) return { ok: false, error: 'The element has no selector.' };
 
@@ -78,7 +91,7 @@ export function addComponent(
     const previousName = existing.name;
     existing.name = name;
     if (input.variant !== undefined) existing.variant = cleanVariant(input.variant);
-    if (input.contentArea !== undefined) applyContentArea(existing, input.contentArea);
+    if (input.kind) applyKind(doc, existing, input.kind);
     existing.selectors = input.selectors;
     existing.signature = input.signature;
     existing.tag = input.tag;
@@ -94,7 +107,7 @@ export function addComponent(
     id,
     name,
     variant: cleanVariant(input.variant),
-    contentArea: input.contentArea || undefined,
+    kind: input.kind ?? 'component',
     tag: input.tag,
     selectors: input.selectors,
     signature: input.signature,
@@ -105,6 +118,7 @@ export function addComponent(
   };
   doc.components[id] = component;
   if (input.parentId) setParent(doc, id, input.parentId);
+  if (component.kind === 'property') applyKind(doc, component, 'property');
   doc.updatedAt = now;
   return { ok: true, component, created: true };
 }
@@ -137,6 +151,7 @@ export function setParent(
   if (parentId) {
     const parent = doc.components[parentId];
     if (!parent) return { ok: false, error: 'Unknown parent.' };
+    if (parent.kind === 'property') return { ok: false, error: 'A property cannot hold anything.' };
     if (parentId === id || isAncestor(doc, id, parentId)) {
       return { ok: false, error: 'A component cannot be nested inside itself.' };
     }
@@ -176,16 +191,16 @@ export function setVariant(
   return component;
 }
 
-/** Turns a component into a content area, or back into a plain component. */
-export function setContentArea(
+/** Changes what an element is marked as. */
+export function setKind(
   doc: PageDoc,
   id: string,
-  on: boolean,
+  kind: ElementKind,
   now = Date.now(),
 ): ComponentInstance | undefined {
   const component = doc.components[id];
-  if (!component) return undefined;
-  applyContentArea(component, on);
+  if (!component || !ELEMENT_KINDS.includes(kind)) return undefined;
+  applyKind(doc, component, kind);
   component.updatedAt = now;
   doc.updatedAt = now;
   return component;
@@ -201,7 +216,7 @@ export function renameComponent(
   const component = doc.components[id];
   if (!component) return { ok: false, error: 'Unknown component.' };
   const clean = name.trim();
-  if (!clean) return { ok: false, error: 'A component needs a name.' };
+  if (!clean) return { ok: false, error: 'Give it a name.' };
   const previousName = component.name;
   component.name = clean;
   component.updatedAt = now;
@@ -239,143 +254,4 @@ export function componentTree(doc: PageDoc): ComponentTreeNode[] {
     (parent ? parent.children : roots).push(node);
   }
   return roots;
-}
-
-// ---------------------------------------------------------------- parts (labelled elements inside a component)
-
-export interface PropertyInput {
-  name: string;
-  type: PropertyType;
-  path: number[];
-  tag: string;
-  text?: string;
-}
-
-const sameNumbers = (a: number[], b: number[]) =>
-  a.length === b.length && a.every((n, i) => n === b[i]);
-
-/** The property whose element is at `path` inside the component, if any. */
-export const propertyAt = (component: ComponentInstance, path: number[]) =>
-  component.properties?.find((p) => sameNumbers(p.path, path));
-
-const propertyId = (path: number[]) => 'pr' + hash(path.join('.'));
-
-function nameTaken(component: ComponentInstance, name: string, exceptId?: string): boolean {
-  return (component.properties ?? []).some(
-    (p) => p.id !== exceptId && nameKey(p.name) === nameKey(name),
-  );
-}
-
-function touch(doc: PageDoc, component: ComponentInstance, now: number) {
-  component.updatedAt = now;
-  doc.updatedAt = now;
-}
-
-/**
- * Labels the element at `input.path`. Labelling the same element again renames it;
- * a name that another part already uses is refused.
- */
-export function addProperty(
-  doc: PageDoc,
-  componentId: string,
-  input: PropertyInput,
-  now = Date.now(),
-): Result<{ property: ComponentProperty; created: boolean }> {
-  const component = doc.components[componentId];
-  if (!component) return { ok: false, error: 'Unknown component.' };
-  if (component.contentArea) return { ok: false, error: 'A content area has no parts.' };
-  const name = input.name.trim();
-  if (!name) return { ok: false, error: 'A property needs a name.' };
-  if (!PROPERTY_TYPES.includes(input.type)) return { ok: false, error: 'Unknown property type.' };
-
-  const existing = propertyAt(component, input.path);
-  if (nameTaken(component, name, existing?.id)) {
-    return { ok: false, error: `This component already has a property called "${name}".` };
-  }
-
-  if (existing) {
-    existing.name = name;
-    existing.type = input.type;
-    existing.tag = input.tag;
-    if (input.text !== undefined) existing.text = input.text || undefined;
-    touch(doc, component, now);
-    return { ok: true, property: existing, created: false };
-  }
-
-  const property: ComponentProperty = {
-    id: propertyId(input.path),
-    name,
-    type: input.type,
-    path: input.path,
-    tag: input.tag,
-    text: input.text || undefined,
-  };
-  component.properties = [...(component.properties ?? []), property];
-  touch(doc, component, now);
-  return { ok: true, property, created: true };
-}
-
-export function renameProperty(
-  doc: PageDoc,
-  componentId: string,
-  propertyId: string,
-  patch: { name?: string; type?: PropertyType },
-  now = Date.now(),
-): Result<{ property: ComponentProperty }> {
-  const component = doc.components[componentId];
-  const property = component?.properties?.find((p) => p.id === propertyId);
-  if (!component || !property) return { ok: false, error: 'Unknown property.' };
-
-  if (patch.name !== undefined) {
-    const name = patch.name.trim();
-    if (!name) return { ok: false, error: 'A property needs a name.' };
-    if (nameTaken(component, name, property.id)) {
-      return { ok: false, error: `This component already has a property called "${name}".` };
-    }
-    property.name = name;
-  }
-  if (patch.type && PROPERTY_TYPES.includes(patch.type)) property.type = patch.type;
-  touch(doc, component, now);
-  return { ok: true, property };
-}
-
-export function deleteProperty(
-  doc: PageDoc,
-  componentId: string,
-  propertyId: string,
-  now = Date.now(),
-): boolean {
-  const component = doc.components[componentId];
-  if (!component?.properties) return false;
-  const before = component.properties.length;
-  component.properties = component.properties.filter((p) => p.id !== propertyId);
-  if (!component.properties.length) component.properties = undefined;
-  if (before === (component.properties?.length ?? 0)) return false;
-  touch(doc, component, now);
-  return true;
-}
-
-/**
- * Gives every target component the same labelled parts as the source.
- * Targets that already have properties are left alone (existing labels win).
- * Returns the ids that were changed.
- */
-export function copyProperties(
-  doc: PageDoc,
-  fromId: string,
-  toIds: string[],
-  now = Date.now(),
-): string[] {
-  const source = doc.components[fromId];
-  if (!source?.properties?.length) return [];
-  const changed: string[] = [];
-  for (const id of toIds) {
-    const target = doc.components[id];
-    if (!target || target.id === source.id || target.contentArea || target.properties?.length)
-      continue;
-    target.properties = source.properties.map((p) => ({ ...p }));
-    touch(doc, target, now);
-    changed.push(id);
-  }
-  return changed;
 }

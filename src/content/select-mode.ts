@@ -10,6 +10,7 @@ import { FLUSH_EVENT } from '../shared/hooks';
 import { suggest } from '../shared/learning';
 import type {
   ComponentDraft,
+  ContentMsg,
   ExportItem,
   ExportPrep,
   ContentReply,
@@ -18,7 +19,8 @@ import type {
   SuggestionItem,
 } from '../shared/messages';
 import { Confidence, Signature, similarity } from '../shared/signature';
-import { componentTitle } from '../shared/types';
+import { KINDS, kindIconSvg } from '../shared/kinds';
+import { componentTitle, type ElementKind } from '../shared/types';
 import { Candidate, CandidateFilters, findCandidates } from './candidates';
 import {
   boxOf,
@@ -32,15 +34,16 @@ import {
 } from './dom';
 import { signatureOfElement, textOfElement } from './features';
 import { Box, Overlay } from './overlay';
-import { resolveRelative } from './parts';
-import { PartsMode, Send } from './parts-mode';
 import type { PopoverResult } from './popover';
+
+type Send = (msg: ContentMsg) => Promise<ContentReply | undefined>;
 
 interface Suggested {
   id: string;
   el: Element;
   name: string;
   variant?: string;
+  kind: ElementKind;
   confidence: Confidence;
   score: number;
   signature: Signature;
@@ -88,15 +91,6 @@ const escapeHtml = (text: string) =>
 
 export class SelectMode {
   private overlay = new Overlay();
-  private parts: PartsMode = new PartsMode({
-    overlay: this.overlay,
-    send: (msg) => this.send(msg),
-    sync: () => this.sync,
-    applyReply: (reply) => this.applyReply(reply),
-    flash: (text) => this.flash(text),
-    redraw: () => this.schedule(),
-    resolved: () => this.resolved,
-  });
   private sync: ContentSync | null = null;
   private active = false;
 
@@ -149,7 +143,6 @@ export class SelectMode {
     this.overlay.setEnabled(this.active);
     if (!this.active) {
       this.target = null;
-      this.parts.exit();
       this.suggestions = [];
       this.lastSuggestionJson = '';
       return;
@@ -160,11 +153,6 @@ export class SelectMode {
 
   rescan() {
     this.scheduleScan(0);
-  }
-
-  /** Start labelling the parts of an existing component (from the side panel). */
-  labelParts(id: string) {
-    this.parts.startFor(id);
   }
 
   highlight(id: string | null) {
@@ -179,11 +167,17 @@ export class SelectMode {
   private savedScroll: { x: number; y: number } | null = null;
   private hiddenFixed: { el: HTMLElement; visibility: string; priority: string }[] = [];
 
-  /** Where every mark is on the page right now (page pixels), plus the page size. Hides the overlay. */
-  exportPrepare(): ExportPrep {
+  /**
+   * Where every mark is on the page (page pixels), plus the page size. Hides the overlay.
+   * The page is scrolled to the top first and measured there, because that is where the first
+   * picture is taken: sticky and fixed elements (a header, a nav) sit at their own top position
+   * only at scroll 0, and anything measured further down would be drawn at the wrong place.
+   */
+  async exportPrepare(): Promise<ExportPrep> {
     this.overlay.popover.close();
     this.overlay.setHidden(true);
     this.savedScroll = { x: window.scrollX, y: window.scrollY };
+    await this.scrollAndSettle(0, 500);
 
     const items: ExportItem[] = [];
     const rectOf = (el: Element) => {
@@ -199,23 +193,7 @@ export class SelectMode {
       const el = querySelectors(view.selectors);
       if (!el || similarity(signatureOfElement(el), view.signature) < MIN_RESOLVE_SIMILARITY)
         continue;
-      items.push({
-        id: view.id,
-        kind: view.contentArea ? 'area' : 'component',
-        name: view.name,
-        rect: rectOf(el),
-      });
-      for (const property of view.properties ?? []) {
-        const part = resolveRelative(el, property.path);
-        if (part) {
-          items.push({
-            id: `${view.id}|${property.id}`,
-            kind: 'part',
-            name: property.name,
-            rect: rectOf(part),
-          });
-        }
-      }
+      items.push({ id: view.id, kind: view.kind, name: view.name, rect: rectOf(el) });
     }
 
     const doc = document.documentElement;
@@ -251,9 +229,14 @@ export class SelectMode {
       };
       hide(document.body);
     }
+    return this.scrollAndSettle(y, hideFixed ? 250 : 450);
+  }
+
+  /** Scrolls to `y`, then waits for lazy images, animations and headers that slide in or out. */
+  private async scrollAndSettle(y: number, wait: number): Promise<number> {
     window.scrollTo({ left: 0, top: y, behavior: 'instant' });
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await new Promise((resolve) => setTimeout(resolve, 250)); // lazy images and animations
+    await new Promise((resolve) => setTimeout(resolve, wait));
     return window.scrollY;
   }
 
@@ -287,7 +270,6 @@ export class SelectMode {
     this.resolveComponents();
     this.computeSuggestions();
     this.reportSuggestions();
-    this.parts.refresh();
     this.schedule();
   }
 
@@ -329,6 +311,7 @@ export class SelectMode {
         el: candidate.el,
         name: guess.name,
         variant: guess.variant,
+        kind: guess.kind ?? 'component',
         confidence: guess.confidence,
         score: guess.score,
         signature: candidate.signature,
@@ -345,6 +328,7 @@ export class SelectMode {
       id: s.id,
       name: s.name,
       variant: s.variant,
+      kind: s.kind,
       confidence: s.confidence,
       score: Math.round(s.score * 100) / 100,
       tag: s.el.localName,
@@ -377,30 +361,19 @@ export class SelectMode {
 
   private render() {
     if (!this.active) return;
-    if (this.parts.active) {
-      this.overlay.draw(this.parts.boxes());
-      this.overlay.setHud(this.parts.hud() + this.flashHtml());
-      return;
-    }
     const boxes: Box[] = [];
     const add = (box: Box | null) => box && boxes.push(box);
 
-    for (const [id, el] of this.resolved) {
-      const view = this.sync?.components.find((v) => v.id === id);
-      add(
-        this.boxFor(
-          el,
-          id === this.highlightId ? 'highlight' : 'selected',
-          view ? componentTitle(view) : undefined,
-        ),
-      );
-    }
-    // labelled parts stay visible outside the labelling walk
-    for (const [id, el] of this.resolved) {
-      const properties = this.sync?.components.find((v) => v.id === id)?.properties ?? [];
-      for (const property of properties) {
-        const part = resolveRelative(el, property.path);
-        if (part) add(this.boxFor(part, 'labeled', `${property.name} (${property.type})`));
+    // marked elements, areas first so the things inside them are drawn on top
+    const views = (this.sync?.components ?? []).filter((v) => this.resolved.has(v.id));
+    for (const kind of ['area', 'component', 'property'] as ElementKind[]) {
+      for (const view of views.filter((v) => v.kind === kind)) {
+        const box = this.boxFor(
+          this.resolved.get(view.id)!,
+          view.id === this.highlightId ? 'highlight' : kind,
+          componentTitle(view),
+        );
+        if (box) add({ ...box, icon: kind });
       }
     }
     this.suggestions.forEach((s, index) => {
@@ -411,7 +384,8 @@ export class SelectMode {
             ? 'focus'
             : 'suggestion';
       const title = s.variant ? `${s.name} (${s.variant})` : s.name;
-      add(this.boxFor(s.el, kind, `${title}?`));
+      const box = this.boxFor(s.el, kind, `${title}?`);
+      if (box) add({ ...box, icon: s.kind });
     });
 
     const current = this.target?.el ?? null;
@@ -437,16 +411,22 @@ export class SelectMode {
 
   private hudHtml(): string {
     if (!this.sync) return '';
-    const named = this.resolved.size;
     const suggested = this.suggestions.length;
-    const flash = this.flashHtml();
-    const keys = suggested
-      ? 'Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
-      : 'Click any element to name it &middot; &uarr;/&darr;: pick a larger/smaller one';
+    const counts = (['area', 'component', 'property'] as ElementKind[])
+      .map((kind) => {
+        const n = (this.sync?.components ?? []).filter((c) => c.kind === kind).length;
+        return `<span style="color:${KINDS[kind].color}">${kindIconSvg(kind, 12, KINDS[kind].color)} ${n}</span>`;
+      })
+      .join(' &middot; ');
+    const keys = `Click any element and say what it is &middot; &uarr;/&darr;: larger/smaller${
+      suggested
+        ? '<br>Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
+        : ''
+    }`;
     return (
       `<b>Marking ${escapeHtml(this.sync.page.title || 'this page')}</b><br>` +
-      `${named} named &middot; ${suggested} suggested<br>` +
-      `<span class="muted">${keys}<br>Shift+click uses the page normally</span>${flash}`
+      `${counts}${suggested ? ` &middot; ${suggested} suggested` : ''}<br>` +
+      `<span class="muted">${keys}<br>Shift+click uses the page normally</span>${this.flashHtml()}`
     );
   }
 
@@ -492,7 +472,6 @@ export class SelectMode {
 
   private onMove(event: MouseEvent) {
     if (!this.active || this.target) return;
-    if (this.parts.active) return this.parts.move(event.composedPath());
     this.lastPath = event.composedPath();
     const under = this.chain(this.lastPath)[0] ?? null;
     if (under !== this.under) {
@@ -515,7 +494,6 @@ export class SelectMode {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type !== 'click' || mouse.button !== 0) return;
-    if (this.parts.active) return this.parts.click(event.composedPath());
 
     const picked = this.pick(event.composedPath());
     if (!picked) {
@@ -542,13 +520,6 @@ export class SelectMode {
       'input,textarea,select,[contenteditable]',
     );
     if (typing) return;
-    if (this.parts.active) {
-      if (this.parts.key(event)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-      return;
-    }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       const size = this.chain(this.lastPath).length;
       if (!size) return;
@@ -607,11 +578,11 @@ export class SelectMode {
   }
 
   private async accept(items: Suggested[]) {
-    const drafts = items.map((s) => this.draftFor(s.el, s.name, s.variant ?? ''));
+    const drafts = items.map((s) => this.draftFor(s.el, s.name, s.kind, s.variant ?? ''));
     await this.save(
       drafts,
       'suggestion',
-      items.length === 1 ? `Saved "${items[0].name}"` : `Saved ${items.length} components`,
+      items.length === 1 ? `Saved "${items[0].name}"` : `Saved ${items.length} elements`,
     );
   }
 
@@ -634,38 +605,36 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- the naming popover
 
-  private openNew(el: Element, preset?: { name: string; variant?: string }) {
+  private openNew(el: Element, preset?: { name: string; variant?: string; kind?: ElementKind }) {
     this.target = { el };
     const guess = preset ?? this.suggestionByEl.get(el);
-    this.showPopover(guess?.name ?? '', guess?.variant ?? '');
+    this.showPopover(guess?.name ?? '', guess?.variant ?? '', guess?.kind ?? 'component');
   }
 
   private openEdit(id: string, el: Element) {
     this.target = { el, editId: id };
     const view = this.sync?.components.find((c) => c.id === id);
-    this.showPopover(view?.name ?? '', view?.variant ?? '', !!view?.contentArea);
+    this.showPopover(view?.name ?? '', view?.variant ?? '', view?.kind ?? 'component');
   }
 
-  private showPopover(name: string, variant = '', contentArea = false) {
+  private showPopover(name: string, variant: string, kind: ElementKind) {
     const target = this.target!;
     const el = target.el;
     const box = boxOf(el);
     const editing = target.editId !== undefined;
 
     this.overlay.popover.open({
-      mode: editing ? 'edit' : 'new',
+      editing,
       anchor: { x: box.left, y: box.top, w: box.width, h: box.height },
       name,
       variant,
-      contentArea,
-      partType: 'text',
+      kind,
       similarCount: editing ? 0 : this.findSimilar(el).length,
       onSimilarHover: (on) => {
         this.previewSimilar = on;
         this.schedule();
       },
-      onSave: (result) => void this.submit(result, false),
-      onNext: (result) => void this.submit(result, true),
+      onSave: (result) => void this.submit(result),
       onDelete: editing ? () => void this.remove(target.editId!) : undefined,
       onCancel: () => this.closePopover(),
     });
@@ -679,8 +648,8 @@ export class SelectMode {
     this.schedule();
   }
 
-  /** Save the component; with `thenParts`, go on to label the elements inside it. */
-  private async submit({ name, similar, variant, contentArea }: PopoverResult, thenParts: boolean) {
+  /** Saves the element as what the popover says it is. */
+  private async submit({ name, similar, variant, kind }: PopoverResult) {
     const target = this.target;
     if (!target) return;
     if (target.editId) {
@@ -689,37 +658,28 @@ export class SelectMode {
         id: target.editId,
         name,
         variant,
-        contentArea,
+        kind,
       });
-      const el = target.el;
       this.closePopover();
       this.applyReply(reply);
       this.flash(reply?.error ?? `Saved "${name}"`);
-      if (thenParts && !reply?.error) this.parts.start(target.editId, el);
       return;
     }
     const el = target.el;
     const elements = [el, ...(similar ? this.findSimilar(el) : [])];
     this.closePopover();
-    const reply = await this.save(
-      elements.map((e) => this.draftFor(e, name, variant, contentArea)),
+    await this.save(
+      elements.map((e) => this.draftFor(e, name, kind, variant)),
       'manual',
       elements.length === 1 ? `Saved "${name}"` : `Saved "${name}" on ${elements.length} elements`,
     );
-
-    // "Save & label parts" goes on to the parts of the new component
-    const ids = reply?.ids;
-    if (thenParts && ids?.length) {
-      const siblings = elements.slice(1).map((e, i) => ({ id: ids[i + 1], el: e }));
-      this.parts.start(ids[0], el, siblings);
-    }
   }
 
   private async remove(id: string) {
     const reply = await this.send({ type: 'component:delete', id });
     this.closePopover();
     this.applyReply(reply);
-    this.flash('Component removed');
+    this.flash('Removed');
   }
 
   private async save(drafts: ComponentDraft[], source: DraftSource, success: string) {
@@ -735,9 +695,10 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- drafts and similar elements
 
-  private draftFor(el: Element, name: string, variant = '', contentArea = false): ComponentDraft {
-    const parent = this.innermostComponentAround(el);
-    const adoptIds = [...this.resolved]
+  private draftFor(el: Element, name: string, kind: ElementKind, variant = ''): ComponentDraft {
+    const parent = this.innermostHolderAround(el);
+    // a property holds nothing, so it adopts nothing
+    const adoptIds = (kind === 'property' ? [] : [...this.resolved])
       .filter(([id, inner]) => {
         if (inner === el || !composedContains(el, inner)) return false;
         const parentId = this.sync?.components.find((c) => c.id === id)?.parentId;
@@ -749,7 +710,7 @@ export class SelectMode {
     return {
       name,
       variant: variant || undefined,
-      contentArea: contentArea || undefined,
+      kind,
       tag: el.localName,
       selectors: buildSelectors(el, textOfElement(el).slice(0, 40)),
       signature: signatureOfElement(el),
@@ -760,11 +721,12 @@ export class SelectMode {
     };
   }
 
-  /** The deepest existing component that contains `el`. */
-  private innermostComponentAround(el: Element): string | undefined {
+  /** The deepest content area or component that contains `el` (a property holds nothing). */
+  private innermostHolderAround(el: Element): string | undefined {
     let best: { id: string; el: Element } | undefined;
     for (const [id, other] of this.resolved) {
       if (other === el || !composedContains(other, el)) continue;
+      if (this.sync?.components.find((c) => c.id === id)?.kind === 'property') continue;
       if (!best || composedContains(best.el, other)) best = { id, el: other };
     }
     return best?.id;
