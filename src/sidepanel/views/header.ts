@@ -1,35 +1,27 @@
-/** Top of the panel: the site, the select-mode switch and the tab bar. */
+/** Top of the panel: the page, the select-mode switch, export and clear. */
 import { esc } from '../html';
-import { store, TabName } from '../store';
 import type { ViewContext } from './context';
 
-const TABS: { id: TabName; label: string }[] = [
-  { id: 'page', label: 'Page' },
-  { id: 'structure', label: 'Structure' },
-  { id: 'components', label: 'Components' },
-  { id: 'learned', label: 'Learned' },
-  { id: 'data', label: 'Data' },
-];
-
-export function headerView({ state, origin, map }: ViewContext): string {
-  const pages = Object.keys(map.pages).length;
-  const components = Object.keys(map.components).length;
-  const selecting = state.selecting;
-
-  const tabs = TABS.map(
-    (tab) =>
-      `<button class="tab ${store.tab === tab.id ? 'active' : ''}" data-act="tab" data-tab="${tab.id}">${tab.label}</button>`,
-  ).join('');
+export function headerView({ state, doc }: ViewContext): string {
+  const count = Object.keys(doc.components).length;
+  const title = state.tab?.title || doc.title || doc.url;
+  const exporting = state.exporting;
 
   return `
     <div class="top">
-      <div class="origin" title="${esc(origin)}">
-        ${esc(origin.replace(/^https?:\/\//, ''))}
-        <div class="muted small">${pages} pages &middot; ${components} components</div>
+      <div class="origin" title="${esc(doc.url)}">
+        ${esc(title)}
+        <div class="muted small">${esc(doc.url.replace(/^https?:\/\//, ''))} &middot; ${count} marked</div>
       </div>
-      <button class="${selecting ? 'rec' : 'primary'}" data-act="select-toggle" title="Alt+Shift+H">
-        ${selecting ? '&#9632; Stop selecting' : '&#9998; Select components'}
+      <button class="${state.selecting ? 'rec' : 'primary'}" data-act="select-toggle" title="Alt+Shift+H">
+        ${state.selecting ? '&#9632; Stop selecting' : '&#9998; Select'}
       </button>
     </div>
-    <div class="tabs">${tabs}</div>`;
+    <div class="btns">
+      <button class="primary" data-act="export" ${exporting || !count ? 'disabled' : ''}
+              title="Alt+Shift+S: saves the whole page as a picture with the marks on it, and a JSON file">
+        ${exporting ? 'Exporting...' : 'Export picture + JSON'}
+      </button>
+      <button class="danger" data-act="clear" ${count ? '' : 'disabled'}>Clear this page</button>
+    </div>`;
 }

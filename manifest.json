@@ -1,10 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "Sitemap Recorder",
+  "name": "Page Annotator",
   "version": "0.1.0",
-  "description": "Build a curated map of a site by hand: add pages to a hierarchy, pick and name reusable components on each page, map them to a design system, and export a mindmap and catalog.",
+  "description": "Mark content areas, components and their parts on a page, then export the whole page as a picture with the marks drawn on it, plus a JSON file.",
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "webNavigation", "storage", "sidePanel", "scripting", "unlimitedStorage"],
+  "permissions": [
+    "tabs",
+    "webNavigation",
+    "storage",
+    "sidePanel",
+    "scripting",
+    "unlimitedStorage",
+    "downloads"
+  ],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
@@ -14,16 +22,16 @@
       "run_at": "document_idle"
     }
   ],
-  "action": { "default_title": "Sitemap Recorder" },
+  "action": { "default_title": "Page Annotator" },
   "side_panel": { "default_path": "sidepanel.html" },
   "commands": {
     "toggle-select": {
       "suggested_key": { "default": "Alt+Shift+H" },
-      "description": "Turn component select mode on or off"
+      "description": "Turn select mode on or off"
     },
-    "capture-now": {
+    "export-page": {
       "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Re-capture the screenshot of the current page"
+      "description": "Export the page as a picture with the marks, plus a JSON file"
     }
   },
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }

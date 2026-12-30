@@ -4,8 +4,8 @@ import { handleContent } from './content-handler';
 import { ensureComponentHooks } from './main-world';
 import { pushSync } from './messaging';
 import { activeTab, handlePanel } from './panel-handler';
-import { capturePageShot } from './screenshots';
-import { getMap, persistTabs, ready, tabStates, workingPage } from './state';
+import { exportPage } from './export';
+import { persistTabs, ready, runtime, tabStates } from './state';
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
@@ -39,9 +39,8 @@ chrome.commands.onCommand.addListener((command) => {
       persistTabs();
       await pushSync(tab.id);
       chrome.runtime.sendMessage({ type: MAP_CHANGED }).catch(() => undefined);
-    } else if (command === 'capture-now') {
-      const page = workingPage(await getMap(state.origin), state);
-      if (page) await capturePageShot(tab.id, state.origin, page.id, true);
+    } else if (command === 'export-page' && !runtime.exporting) {
+      await exportPage(tab).catch((e) => console.warn('export failed', e));
     }
   })();
 });

@@ -4,9 +4,6 @@
  *   npm run build     one-off build
  *   npm run watch     rebuild on change
  *   node scripts/build.mjs --minify   smaller output (readable output is the default)
- *
- * Build order matters: the stand-alone viewer is bundled first into build/viewer.bundle.txt,
- * because the side panel imports that file as text and inlines it into every exported sitemap.html.
  */
 import { build, context } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
@@ -16,7 +13,6 @@ const watch = process.argv.includes('--watch');
 const minify = process.argv.includes('--minify');
 
 mkdirSync('dist', { recursive: true });
-mkdirSync('build', { recursive: true });
 
 /** Options shared by every bundle. CSS and HTML files are imported as plain strings. */
 const shared = {
@@ -26,15 +22,6 @@ const shared = {
   sourcemap: minify ? false : 'linked',
   logLevel: 'info',
   loader: { '.txt': 'text', '.css': 'text', '.html': 'text' },
-};
-
-/** The viewer that ends up inside the exported sitemap.html. */
-const viewer = {
-  ...shared,
-  entryPoints: ['src/viewer/index.ts'],
-  outfile: 'build/viewer.bundle.txt',
-  format: 'iife',
-  sourcemap: false, // embedded as text, a map would not be reachable
 };
 
 /** The service worker is an ES module (manifest: background.type = "module"). */
@@ -66,15 +53,12 @@ function copyStaticFiles() {
 }
 
 if (watch) {
-  for (const options of [viewer, background, pages]) {
+  for (const options of [background, pages]) {
     await (await context(options)).watch();
   }
   copyStaticFiles();
-  console.log(
-    'watching for changes... (edits to the viewer need a second save to reach the side panel)',
-  );
+  console.log('watching for changes...');
 } else {
-  await build(viewer);
   await Promise.all([build(background), build(pages)]);
   copyStaticFiles();
   console.log('built -> dist/  (load it via chrome://extensions > Load unpacked)');

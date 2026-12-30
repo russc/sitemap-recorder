@@ -4,19 +4,15 @@
  */
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
-import type { PropertyInput } from './map/properties';
+import type { PropertyInput } from './doc';
 import type {
   ComponentInstance,
   ComponentProperty,
-  DesignSystemComponent,
   LearnedExample,
-  PageKind,
-  PageNode,
+  PageDoc,
   PropertyType,
   Rect,
-  Rules,
   Selector,
-  SiteMap,
 } from './types';
 
 // ---------------------------------------------------------------- settings
@@ -35,8 +31,6 @@ export interface CandidateFilters {
 
 export interface Settings {
   forceOpenShadow: boolean;
-  /** share learned examples between sites (off: each site learns separately) */
-  shareLearning: boolean;
   /** allow selecting any element, not just candidates */
   inspectAny: boolean;
   /** lowest confidence at which suggestions are shown */
@@ -46,7 +40,6 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   forceOpenShadow: false,
-  shareLearning: false,
   inspectAny: false,
   minConfidence: 'medium',
   filters: { components: true, landmarks: true, repeated: true, controls: true },
@@ -71,8 +64,8 @@ export interface ComponentView {
 export interface ContentSync {
   selecting: boolean;
   settings: Pick<Settings, 'inspectAny' | 'minConfidence' | 'filters'>;
-  /** the page (or overlay) components are being added to, null if it is not in the map yet */
-  page: { id: string; name: string; kind: PageKind } | null;
+  /** the page being annotated */
+  page: { key: string; title: string };
   components: ComponentView[];
   /** examples to compute suggestions from */
   learned: LearnedExample[];
@@ -139,13 +132,33 @@ export interface ContentReply {
 
 export type ToContentMsg =
   | { type: 'sync'; sync: ContentSync }
-  | { type: 'measure'; selectors: Selector[] }
-  | { type: 'prepareShot' }
-  | { type: 'restoreShot' }
   | { type: 'rescan' }
   | { type: 'parts'; id: string }
   | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
-  | { type: 'highlight'; id: string | null };
+  | { type: 'highlight'; id: string | null }
+  | { type: 'exportPrepare' }
+  | { type: 'exportScroll'; y: number; hideFixed: boolean }
+  | { type: 'exportRestore' };
+
+/** One annotation as it sits on the page right now, in page (document) pixels. */
+export interface ExportItem {
+  /** component id, or `${componentId}|${propertyId}` for a part */
+  id: string;
+  kind: 'area' | 'component' | 'part';
+  name: string;
+  rect: Rect;
+}
+
+/** What the content script reports before the page is captured. */
+export interface ExportPrep {
+  width: number;
+  height: number;
+  /** viewport size in CSS pixels */
+  viewport: { w: number; h: number };
+  scrollX: number;
+  scrollY: number;
+  items: ExportItem[];
+}
 
 // ---------------------------------------------------------------- side panel -> background
 
@@ -153,90 +166,56 @@ export interface PanelState {
   tab: { id: number; url: string; title: string; origin: string | null } | null;
   settings: Settings;
   selecting: boolean;
-  map: SiteMap | null;
-  /** the page this tab's URL belongs to, if it was added */
-  page: PageNode | null;
-  /** the page or overlay components are currently added to */
-  working: PageNode | null;
-  /** overlays that belong to `page`, to switch the working target */
-  overlays: PageNode[];
-  designSystem: DesignSystemComponent[];
+  /** what is marked on the tab's page (null when there is no page to annotate) */
+  doc: PageDoc | null;
   suggestions: SuggestionItem[];
-  /** screenshots still waiting in the capture queue */
-  shotsPending: number;
-}
-
-export interface AddPageRequest {
-  tabId: number;
-  name: string;
-  kind: PageKind;
-  parentId: string | null;
-  position?: number;
+  /** an export is running */
+  exporting: boolean;
 }
 
 export type PanelMsg =
   | { type: 'panel:getState'; tabId?: number }
   | { type: 'panel:setSelecting'; tabId: number; on: boolean }
-  | { type: 'panel:setWorking'; tabId: number; pageId: string | null }
   | { type: 'panel:setSettings'; settings: Partial<Settings> }
-  | ({ type: 'panel:addPage' } & AddPageRequest)
-  | {
-      type: 'panel:updatePage';
-      origin: string;
-      id: string;
-      patch: Partial<Pick<PageNode, 'name' | 'notes' | 'requiresAuth'>>;
-    }
-  | { type: 'panel:repointPage'; origin: string; id: string; tabId: number }
-  | { type: 'panel:movePage'; origin: string; id: string; parentId: string | null; index?: number }
-  | { type: 'panel:deletePage'; origin: string; id: string; mode: 'cascade' | 'promote' }
-  | { type: 'panel:setRoot'; origin: string; id: string }
-  | { type: 'panel:recapturePage'; origin: string; id: string; tabId: number }
-  | { type: 'panel:renameComponent'; origin: string; id: string; name: string }
-  | { type: 'panel:renameName'; origin: string; from: string; to: string }
-  | { type: 'panel:deleteComponent'; origin: string; id: string }
-  | { type: 'panel:setVariant'; origin: string; id: string; variant: string }
-  | { type: 'panel:setContentArea'; origin: string; id: string; contentArea: boolean }
+  | { type: 'panel:renameComponent'; key: string; id: string; name: string }
+  | { type: 'panel:deleteComponent'; key: string; id: string }
+  | { type: 'panel:setVariant'; key: string; id: string; variant: string }
+  | { type: 'panel:setContentArea'; key: string; id: string; contentArea: boolean }
   | {
       type: 'panel:renameProperty';
-      origin: string;
+      key: string;
       id: string;
       propertyId: string;
       name?: string;
       propertyType?: PropertyType;
     }
-  | { type: 'panel:deleteProperty'; origin: string; id: string; propertyId: string }
+  | { type: 'panel:deleteProperty'; key: string; id: string; propertyId: string }
   | { type: 'panel:labelParts'; tabId: number; id: string }
-  | { type: 'panel:setParent'; origin: string; id: string; parentId: string | null }
-  | { type: 'panel:recaptureComponent'; origin: string; id: string; tabId: number }
-  | {
-      type: 'panel:setOverride';
-      origin: string;
-      id: string;
-      designSystemId: string | null | undefined;
-    }
-  | {
-      type: 'panel:setMapping';
-      origin: string;
-      name: string;
-      designSystemId: string | null | undefined;
-    }
-  | { type: 'panel:importDesignSystem'; text: string }
-  | { type: 'panel:clearDesignSystem' }
-  | { type: 'panel:deleteExample'; origin: string; id: string }
+  | { type: 'panel:setParent'; key: string; id: string; parentId: string | null }
   | { type: 'panel:resetLearned'; origin: string }
   | { type: 'panel:suggestion'; tabId: number; action: 'accept' | 'reject'; ids: string[] }
   | { type: 'panel:highlight'; tabId: number; id: string | null }
-  | { type: 'panel:setRules'; origin: string; rules: Rules }
-  | { type: 'panel:import'; origin: string; map: SiteMap }
-  | { type: 'panel:clear'; origin: string }
-  | { type: 'panel:rescan'; tabId: number };
+  | { type: 'panel:clear'; key: string }
+  | { type: 'panel:rescan'; tabId: number }
+  /** capture the whole page with the annotations drawn on it and save it with a JSON file */
+  | { type: 'panel:export'; tabId?: number; returnData?: boolean };
+
+export interface ExportResult {
+  png: string;
+  json: string;
+  width: number;
+  height: number;
+  /** set when the page was taller than the image limit and was scaled down */
+  scale: number;
+  /** only when asked for (tests): the files as data URLs */
+  data?: { png: string; json: string };
+}
 
 export interface PanelReply {
   ok?: boolean;
   error?: string;
   state?: PanelState;
-  /** for imports and design-system loads: how many things were read */
-  count?: number;
+  export?: ExportResult;
 }
 
 export const MAP_CHANGED = 'event:mapChanged';

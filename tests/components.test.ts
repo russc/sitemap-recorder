@@ -1,140 +1,104 @@
 import { describe, expect, it } from 'vitest';
 import {
   addComponent,
-  addPage,
-  buildCatalog,
   componentTree,
   deleteComponent,
-  designSystemIdOf,
-  emptyMap,
-  nameSummaries,
-  parseDesignSystem,
+  emptyDoc,
   renameComponent,
-  renameName,
-  setMapping,
+  setContentArea,
   setParent,
-} from '../src/shared/sitemap';
-import { ORIGIN, selectorsFor, signatureOf, url } from './helpers';
+} from '../src/shared/doc';
+import { pageKeyOf } from '../src/shared/page-key';
+import { componentTitle } from '../src/shared/types';
+import { selectorsFor, signatureOf, url } from './helpers';
 
 function setup() {
-  const map = emptyMap(ORIGIN);
-  const home = addPage(map, { url: url('/'), title: 'Home', name: 'Home' });
-  const about = addPage(map, { url: url('/about'), title: 'About', name: 'About' });
-  if (!home.ok || !about.ok) throw new Error('setup failed');
-  const add = (pageId: string, name: string, css: string, parentId?: string) => {
-    const r = addComponent(map, {
-      pageId,
+  const doc = emptyDoc(url('/'), 'Home');
+  const add = (name: string, css: string, parentId?: string, contentArea?: boolean) => {
+    const r = addComponent(doc, {
       name,
       tag: 'app-card',
       selectors: selectorsFor(css),
       signature: signatureOf(),
       parentId,
+      contentArea,
     });
     if (!r.ok) throw new Error(r.error);
     return r.component;
   };
-  return { map, home: home.page, about: about.page, add };
+  return { doc, add };
 }
 
-describe('components', () => {
-  it('picking the same element twice updates instead of duplicating', () => {
-    const { map, home, add } = setup();
-    const first = add(home.id, 'Card', 'main > app-card');
-    const second = add(home.id, 'Product Card', 'main > app-card');
-    expect(second.id).toBe(first.id);
-    expect(Object.keys(map.components)).toHaveLength(1);
-    expect(map.components[first.id].name).toBe('Product Card');
-  });
-
-  it('the same css path on another page is a different component', () => {
-    const { map, home, about, add } = setup();
-    add(home.id, 'Card', 'main > app-card');
-    add(about.id, 'Card', 'main > app-card');
-    expect(Object.keys(map.components)).toHaveLength(2);
-  });
-
-  it('needs an existing page and a name', () => {
-    const { map } = setup();
-    const input = { tag: 'x', selectors: selectorsFor('x'), signature: signatureOf() };
-    expect(addComponent(map, { ...input, pageId: 'page|/nope', name: 'A' }).ok).toBe(false);
-    expect(addComponent(map, { ...input, pageId: Object.keys(map.pages)[0], name: ' ' }).ok).toBe(
-      false,
+describe('page key', () => {
+  it('drops tracking parameters and plain fragments, keeps hash routes', () => {
+    expect(pageKeyOf('https://example.com/a//b?utm_source=x&b=2&a=1#top')).toBe(
+      'https://example.com/a/b?a=1&b=2',
     );
-  });
-
-  it('nests components, refuses cycles and cross-page parents, promotes children on delete', () => {
-    const { map, home, about, add } = setup();
-    const list = add(home.id, 'List', 'ul');
-    const row = add(home.id, 'Row', 'ul > li', list.id);
-    const cell = add(home.id, 'Cell', 'ul > li > b', row.id);
-    const other = add(about.id, 'Other', 'p');
-
-    expect(setParent(map, list.id, cell.id).ok).toBe(false);
-    expect(setParent(map, row.id, other.id).ok).toBe(false);
-
-    const tree = componentTree(map, home.id);
-    expect(tree).toHaveLength(1);
-    expect(tree[0].children[0].children[0].component.id).toBe(cell.id);
-
-    deleteComponent(map, row.id);
-    expect(map.components[cell.id].parentId).toBe(list.id);
-  });
-
-  it('renames one component or a name everywhere, carrying the mapping', () => {
-    const { map, home, about, add } = setup();
-    const a = add(home.id, 'Card', 'a');
-    add(about.id, 'card', 'b');
-    setMapping(map, 'Card', 'ds-card');
-
-    expect(renameComponent(map, a.id, 'Hero Card')).toMatchObject({
-      ok: true,
-      previousName: 'Card',
-    });
-    expect(renameName(map, 'card', 'Teaser')).toBe(1);
-    expect(
-      Object.values(map.components)
-        .map((c) => c.name)
-        .sort(),
-    ).toEqual(['Hero Card', 'Teaser']);
-    expect(map.mappings['teaser']).toBe('ds-card');
-    expect(map.mappings['card']).toBeUndefined();
+    expect(pageKeyOf('https://example.com/app#/users/3')).toBe('https://example.com/app#/users/3');
+    expect(pageKeyOf(url('/a'))).not.toBe(pageKeyOf(url('/b')));
   });
 });
 
-describe('mapping and catalog', () => {
-  it('maps by name, lets one instance override, and builds a catalog', () => {
-    const { map, home, about, add } = setup();
-    const a = add(home.id, 'Product Card', 'a');
-    const b = add(about.id, 'product  card', 'b');
-    const c = add(about.id, 'Weird Thing', 'c');
-    const ds = parseDesignSystem('name,category\nCard,Content\nButton,Actions');
-
-    setMapping(map, 'Product Card', 'card');
-    expect(designSystemIdOf(map, a)).toBe('card');
-    expect(designSystemIdOf(map, b)).toBe('card');
-    expect(designSystemIdOf(map, c)).toBeNull();
-
-    map.components[b.id].designSystemId = 'button';
-    expect(designSystemIdOf(map, map.components[b.id])).toBe('button');
-
-    const catalog = buildCatalog(map, ds);
-    expect(catalog.groups.map((g) => [g.designSystemId, g.instances.length])).toEqual([
-      ['button', 1],
-      ['card', 1],
-      [null, 1],
-    ]);
-    expect(catalog.unused).toEqual([]);
-    expect(nameSummaries(map).find((n) => n.key === 'product card')).toMatchObject({
-      count: 2,
-      pages: 2,
-    });
+describe('components', () => {
+  it('picking the same element twice updates instead of duplicating', () => {
+    const { doc, add } = setup();
+    const first = add('Card', 'main > app-card');
+    const second = add('Product Card', 'main > app-card');
+    expect(second.id).toBe(first.id);
+    expect(Object.keys(doc.components)).toHaveLength(1);
+    expect(doc.components[first.id].name).toBe('Product Card');
   });
 
-  it('parses design-system lists from json and csv', () => {
-    expect(parseDesignSystem('["Card","Button"]').map((c) => c.id)).toEqual(['card', 'button']);
-    expect(parseDesignSystem('{"components":[{"id":"x","name":"Tabs","category":"Nav"}]}')).toEqual(
-      [{ id: 'x', name: 'Tabs', category: 'Nav', description: undefined }],
-    );
-    expect(parseDesignSystem('Card,Content,A card\nCard,Dup').map((c) => c.name)).toEqual(['Card']);
+  it('needs a name and a selector', () => {
+    const { doc } = setup();
+    const input = { tag: 'x', selectors: selectorsFor('x'), signature: signatureOf() };
+    expect(addComponent(doc, { ...input, name: ' ' }).ok).toBe(false);
+    expect(addComponent(doc, { ...input, name: 'A', selectors: [] }).ok).toBe(false);
+  });
+
+  it('nests components, refuses cycles, promotes children on delete', () => {
+    const { doc, add } = setup();
+    const list = add('List', 'ul');
+    const row = add('Row', 'ul > li', list.id);
+    const cell = add('Cell', 'ul > li > b', row.id);
+
+    expect(setParent(doc, list.id, cell.id).ok).toBe(false);
+
+    const tree = componentTree(doc);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].children[0].children[0].component.id).toBe(cell.id);
+
+    deleteComponent(doc, row.id);
+    expect(doc.components[cell.id].parentId).toBe(list.id);
+  });
+
+  it('renames a component and reports the old name', () => {
+    const { doc, add } = setup();
+    const a = add('Card', 'a');
+    expect(renameComponent(doc, a.id, 'Hero Card')).toMatchObject({
+      ok: true,
+      previousName: 'Card',
+    });
+    expect(renameComponent(doc, a.id, ' ').ok).toBe(false);
+  });
+});
+
+describe('content areas', () => {
+  it('are components marked as content areas, shown with a prefix', () => {
+    const { doc, add } = setup();
+    const area = add('Main', 'main', undefined, true);
+    expect(area.contentArea).toBe(true);
+    expect(componentTitle(area)).toBe('Content Area - Main');
+    expect(componentTitle(add('Card', 'app-card'))).toBe('Card');
+    expect(doc.components[area.id].contentArea).toBe(true);
+  });
+
+  it('hold components and can go back to being plain components', () => {
+    const { doc, add } = setup();
+    const area = add('Main', 'main', undefined, true);
+    const card = add('Card', 'main > app-card', area.id);
+    expect(componentTree(doc)[0].children[0].component.id).toBe(card.id);
+    setContentArea(doc, area.id, false);
+    expect(doc.components[area.id].contentArea).toBeUndefined();
   });
 });

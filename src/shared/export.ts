@@ -1,128 +1,101 @@
-/**
- * The automation-friendly export. It is a superset of the stored map (pages, components,
- * mappings, learned examples), so it can be imported again, plus derived data that scripts
- * need: the nested tree, paths, screenshot file names and the design-system catalog.
- */
-import { buildCatalog } from './map/catalog';
-import { childPages, pathTo } from './map/basics';
-import { ComponentTreeNode, componentTree, componentsOfPage } from './map/components';
-import { designSystemIdOf } from './map/mappings';
-import { DesignSystemComponent, SCHEMA_VERSION, SHADOW_SEP, SiteMap } from './types';
+/** What gets exported: the numbering of parts (shared by the picture and the JSON) and the JSON tree. */
+import { ComponentTreeNode, componentTree } from './doc';
+import type { ExportItem } from './messages';
+import { ComponentInstance, ComponentProperty, PageDoc, Rect } from './types';
 
-/** Screenshot file names inside the zip, keyed by page or component id. */
-export type ShotFiles = Record<string, string>;
-
-export interface ViewerData {
-  map: SiteMap;
-  designSystem: DesignSystemComponent[];
-  /** page or component id -> data URL thumbnail */
-  shots: Record<string, string>;
-  exportedAt: string;
+/** One labelled part with its number in the picture. */
+export interface LegendPart {
+  n: number;
+  component: ComponentInstance;
+  property: ComponentProperty;
 }
 
-export function buildExportJson(
-  map: SiteMap,
-  designSystem: DesignSystemComponent[],
-  files: ShotFiles = {},
-) {
-  const dsById = new Map(designSystem.map((c) => [c.id, c]));
-  const dsRef = (id: string | null) => {
-    const ds = id ? dsById.get(id) : undefined;
-    return ds ? { id: ds.id, name: ds.name, category: ds.category } : null;
+/** Parts numbered 1, 2, 3... in reading order of the tree (a component's parts, then its children). */
+export function numberParts(doc: PageDoc): LegendPart[] {
+  const out: LegendPart[] = [];
+  const visit = (node: ComponentTreeNode) => {
+    for (const property of node.component.properties ?? []) {
+      out.push({ n: out.length + 1, component: node.component, property });
+    }
+    node.children.forEach(visit);
   };
+  componentTree(doc).forEach(visit);
+  return out;
+}
 
-  const pages: Record<string, unknown> = {};
-  for (const page of Object.values(map.pages)) {
-    pages[page.id] = {
-      ...page,
-      path: pathTo(map, page.id).map((p) => p.name),
-      screenshot: files[page.id],
-      componentIds: componentsOfPage(map, page.id).map((c) => c.id),
-    };
-  }
+export interface ExportMeta {
+  exportedAt: string;
+  /** file name of the annotated picture */
+  screenshot: string;
+  width: number;
+  height: number;
+  /** the picture was scaled down by this factor (1 = not scaled) */
+  scale: number;
+}
 
-  const components: Record<string, unknown> = {};
-  for (const component of Object.values(map.components)) {
-    components[component.id] = {
-      ...component,
-      page: map.pages[component.pageId]?.name,
-      screenshot: files[component.id],
-      designSystem: dsRef(designSystemIdOf(map, component)),
-    };
-  }
+export interface PartJson {
+  n: number;
+  name: string;
+  type: string;
+  tag: string;
+  text?: string;
+  rect: Rect | null;
+}
 
-  const componentJson = (node: ComponentTreeNode): unknown => ({
-    id: node.component.id,
-    name: node.component.name,
-    variant: node.component.variant,
-    contentArea: node.component.contentArea,
-    tag: node.component.tag,
-    properties: node.component.properties,
-    selectors: node.component.selectors,
-    designSystem: dsRef(designSystemIdOf(map, node.component)),
-    screenshot: files[node.component.id],
-    children: node.children.map(componentJson),
-  });
+export interface NodeJson {
+  id: string;
+  kind: 'area' | 'component';
+  name: string;
+  variant?: string;
+  tag: string;
+  selector?: string;
+  text?: string;
+  /** position and size on the page in CSS pixels; null when the element was not found */
+  rect: Rect | null;
+  parts?: PartJson[];
+  children: NodeJson[];
+}
 
-  const pageJson = (id: string): unknown => {
-    const page = map.pages[id];
+export function buildExportJson(doc: PageDoc, items: ExportItem[], meta: ExportMeta) {
+  const rects = new Map(items.map((i) => [i.id, i.rect]));
+  const numbers = new Map(numberParts(doc).map((p) => [`${p.component.id}|${p.property.id}`, p.n]));
+
+  const nodeJson = (node: ComponentTreeNode): NodeJson => {
+    const c = node.component;
+    const parts = (c.properties ?? []).map((p) => ({
+      n: numbers.get(`${c.id}|${p.id}`)!,
+      name: p.name,
+      type: p.type,
+      tag: p.tag,
+      text: p.text,
+      rect: rects.get(`${c.id}|${p.id}`) ?? null,
+    }));
     return {
-      id,
-      kind: page.kind,
-      name: page.name,
-      route: page.route,
-      url: page.url,
-      requiresAuth: page.requiresAuth,
-      screenshot: files[id],
-      components: componentTree(map, id).map(componentJson),
-      children: childPages(map, id).map((child) => pageJson(child.id)),
+      id: c.id,
+      kind: c.contentArea ? 'area' : 'component',
+      name: c.name,
+      variant: c.variant,
+      tag: c.tag,
+      selector: c.selectors.find((s) => s.type === 'css')?.value,
+      text: c.text,
+      rect: rects.get(c.id) ?? null,
+      parts: parts.length ? parts : undefined,
+      children: node.children.map(nodeJson),
     };
   };
 
-  const catalog = buildCatalog(map, designSystem);
-  const mapped = Object.values(map.components).filter((c) => designSystemIdOf(map, c)).length;
-
+  const roots = componentTree(doc).map(nodeJson);
   return {
-    schemaVersion: SCHEMA_VERSION,
-    kind: 'sitemap-recorder-export',
-    exportedAt: new Date().toISOString(),
-    origin: map.origin,
-    rootId: map.rootId,
-    shadowSeparator: SHADOW_SEP,
-    notes: [
-      "Selectors of type css/id/testid/href may contain ' >>> ' between shadow-DOM boundaries; Playwright's css engine pierces open shadow roots, so replace ' >>> ' with a space.",
-      "Selectors of type text use Playwright's :has-text() syntax.",
-      "A component's `properties` are its labelled parts. `path` lists child indexes from the component's own element, e.g. [0, 2] is the third child of the first child. For an element with a shadow root, the shadow root's children come first, followed by its light-DOM children.",
-      '`tree` is the page hierarchy as you arranged it; each page lists its components and each component its children.',
-      'Pages with requiresAuth need a logged-in session. Overlays are opened from their parent page.',
-    ],
-    rules: map.rules,
-    summary: {
-      pages: Object.keys(map.pages).length,
-      components: Object.keys(map.components).length,
-      mappedComponents: mapped,
-      unmappedComponents: Object.keys(map.components).length - mapped,
+    page: {
+      url: doc.url,
+      title: doc.title,
+      exportedAt: meta.exportedAt,
+      width: meta.width,
+      height: meta.height,
+      scale: meta.scale,
     },
-    tree: childPages(map, undefined).map((page) => pageJson(page.id)),
-    pages,
-    components,
-    mappings: map.mappings,
-    designSystem,
-    catalog: catalog.groups.map((group) => ({
-      designSystemId: group.designSystemId,
-      name: group.name,
-      category: group.category,
-      names: group.names,
-      instances: group.instances.map((i) => ({
-        componentId: i.componentId,
-        name: i.name,
-        variant: i.variant,
-        pageId: i.pageId,
-        screenshot: files[i.componentId],
-      })),
-    })),
-    learned: map.learned,
-    createdAt: map.createdAt,
-    updatedAt: map.updatedAt,
+    screenshot: meta.screenshot,
+    areas: roots.filter((n) => n.kind === 'area'),
+    components: roots.filter((n) => n.kind === 'component'),
   };
 }

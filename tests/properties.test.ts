@@ -1,34 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { parseImport } from '../src/shared/import';
-import { buildExportJson } from '../src/shared/export';
-import { recordAccepted, suggest } from '../src/shared/learning';
 import {
   addComponent,
-  addPage,
   addProperty,
-  buildCatalog,
   copyProperties,
   deleteProperty,
-  emptyMap,
-  nameSummaries,
+  emptyDoc,
   renameProperty,
   setContentArea,
-  setVariant,
-} from '../src/shared/sitemap';
-import { componentTitle } from '../src/shared/types';
-import { ORIGIN, selectorsFor, signatureOf, url } from './helpers';
+} from '../src/shared/doc';
+import { buildExportJson, numberParts } from '../src/shared/export';
+import type { ExportItem } from '../src/shared/messages';
+import { selectorsFor, signatureOf, url } from './helpers';
 
 function setup() {
-  const map = emptyMap(ORIGIN);
-  const home = addPage(map, { url: url('/'), title: 'Home', name: 'Home' });
-  if (!home.ok) throw new Error('setup failed');
+  const doc = emptyDoc(url('/shop'), 'Shop');
   const add = (
     name: string,
     css: string,
-    extra: { variant?: string; contentArea?: boolean } = {},
+    extra: { parentId?: string; contentArea?: boolean } = {},
   ) => {
-    const r = addComponent(map, {
-      pageId: home.page.id,
+    const r = addComponent(doc, {
       name,
       tag: 'app-card',
       selectors: selectorsFor(css),
@@ -38,150 +29,98 @@ function setup() {
     if (!r.ok) throw new Error(r.error);
     return r.component;
   };
-  return { map, add };
+  return { doc, add };
 }
 
 const image = { name: 'Image', type: 'image' as const, path: [0, 0], tag: 'img' };
 const title = { name: 'Title', type: 'text' as const, path: [0, 1], tag: 'h3', text: 'Sneaker' };
 
-describe('variant', () => {
-  it('is stored on the component and trimmed', () => {
-    const { add } = setup();
-    const card = add('Card', 'main > app-card', { variant: '  Horizontal ' });
-    expect(card.variant).toBe('Horizontal');
-  });
-
-  it('picking the same element again updates the variant', () => {
-    const { add } = setup();
-    const first = add('Card', 'main > app-card', { variant: 'Vertical' });
-    const second = add('Card', 'main > app-card', { variant: 'Horizontal' });
-    expect(second.id).toBe(first.id);
-    expect(second).toMatchObject({ variant: 'Horizontal' });
-  });
-
-  it('setVariant clears a blank variant', () => {
-    const { map, add } = setup();
-    const card = add('Card', 'main > app-card', { variant: 'A' });
-    expect(setVariant(map, card.id, '  ')?.variant).toBeUndefined();
-  });
-
-  it('shows up in name summaries and the catalog', () => {
-    const { map, add } = setup();
-    add('Card', 'a', { variant: 'Vertical' });
-    add('Card', 'b', { variant: 'Horizontal' });
-    add('Card', 'c', { variant: 'Vertical' });
-    expect(nameSummaries(map)[0].variants).toEqual(['Vertical', 'Horizontal']);
-    const instances = buildCatalog(map, []).groups[0].instances;
-    expect(instances.map((i) => i.variant)).toEqual(['Vertical', 'Horizontal', 'Vertical']);
-  });
-});
-
-describe('properties', () => {
-  it('adds, renames and deletes', () => {
-    const { map, add } = setup();
-    const card = add('Card', 'main > app-card');
-    const added = addProperty(map, card.id, image);
-    if (!added.ok) throw new Error(added.error);
-    addProperty(map, card.id, title);
-    expect(card.properties?.map((p) => p.name)).toEqual(['Image', 'Title']);
-
-    const renamed = renameProperty(map, card.id, added.property.id, {
-      name: 'Hero',
-      type: 'image',
-    });
-    expect(renamed.ok).toBe(true);
-    expect(card.properties?.[0].name).toBe('Hero');
-
-    expect(deleteProperty(map, card.id, added.property.id)).toBe(true);
-    expect(card.properties).toHaveLength(1);
-    deleteProperty(map, card.id, card.properties![0].id);
-    expect(card.properties).toBeUndefined();
-  });
-
-  it('labelling the same element again renames it instead of duplicating', () => {
-    const { map, add } = setup();
-    const card = add('Card', 'main > app-card');
-    addProperty(map, card.id, image);
-    addProperty(map, card.id, { ...image, name: 'Photo' });
-    expect(card.properties).toHaveLength(1);
-    expect(card.properties?.[0].name).toBe('Photo');
-  });
-
-  it('names are unique within a component, ignoring case', () => {
-    const { map, add } = setup();
-    const card = add('Card', 'main > app-card');
-    addProperty(map, card.id, image);
-    const clash = addProperty(map, card.id, { ...title, name: ' image ' });
-    expect(clash.ok).toBe(false);
-    expect(addProperty(map, card.id, { ...title, name: '' }).ok).toBe(false);
-  });
-
-  it('copies to look-alikes that have none, never over existing labels', () => {
-    const { map, add } = setup();
-    const source = add('Card', 'a');
-    const empty = add('Card', 'b');
-    const labelled = add('Card', 'c');
-    addProperty(map, source.id, image);
-    addProperty(map, labelled.id, title);
-
-    const changed = copyProperties(map, source.id, [empty.id, labelled.id, source.id]);
-    expect(changed).toEqual([empty.id]);
-    expect(empty.properties?.[0]).toMatchObject({ name: 'Image', path: [0, 0] });
-    expect(labelled.properties?.map((p) => p.name)).toEqual(['Title']);
-    // a copy, not shared objects
-    empty.properties![0].name = 'Changed';
-    expect(source.properties![0].name).toBe('Image');
-  });
-});
-
-describe('learning keeps the variant', () => {
-  it('suggests the variant that went with the name', () => {
-    const learned = recordAccepted([], signatureOf(), 'Card', 1, 'Horizontal');
-    expect(suggest(learned, signatureOf())).toMatchObject({ name: 'Card', variant: 'Horizontal' });
-  });
-});
-
-describe('export and import', () => {
-  it('writes variant and properties and reads them back', () => {
-    const { map, add } = setup();
-    const card = add('Card', 'main > app-card', { variant: 'Horizontal' });
-    addProperty(map, card.id, image);
-
-    const json = buildExportJson(map, []);
-    expect(json.components[card.id]).toMatchObject({ variant: 'Horizontal' });
-    expect(json.catalog[0].instances[0]).toMatchObject({ variant: 'Horizontal' });
-
-    const result = parseImport(JSON.parse(JSON.stringify(json)), ORIGIN);
-    if (!result.ok) throw new Error(result.error);
-    const back = Object.values(result.map.components);
-    expect(back.find((c) => c.name === 'Card')).toMatchObject({
-      variant: 'Horizontal',
-      properties: [{ name: 'Image', type: 'image', path: [0, 0] }],
-    });
-  });
-});
-
-describe('content areas', () => {
-  it('are components marked as content areas, shown with a prefix', () => {
-    const { map, add } = setup();
-    const area = add('Main', 'main', { contentArea: true });
-    expect(area.contentArea).toBe(true);
-    expect(componentTitle(area)).toBe('Content Area - Main');
-    expect(componentTitle(add('Card', 'app-card'))).toBe('Card');
-    expect(map.components[area.id].contentArea).toBe(true);
-  });
-
-  it('lose their parts when a component becomes a content area, and can go back', () => {
-    const { map, add } = setup();
+describe('parts', () => {
+  it('labels an element, and labelling it again renames it', () => {
+    const { doc, add } = setup();
     const card = add('Card', 'app-card');
-    addProperty(map, card.id, image);
-    expect(map.components[card.id].properties).toHaveLength(1);
+    expect(addProperty(doc, card.id, image)).toMatchObject({ ok: true, created: true });
+    expect(addProperty(doc, card.id, { ...image, name: 'Photo' })).toMatchObject({
+      ok: true,
+      created: false,
+    });
+    expect(doc.components[card.id].properties?.map((p) => p.name)).toEqual(['Photo']);
+  });
 
-    setContentArea(map, card.id, true);
-    expect(map.components[card.id].contentArea).toBe(true);
-    expect(map.components[card.id].properties ?? []).toHaveLength(0);
+  it('refuses a name another part already uses, and parts on a content area', () => {
+    const { doc, add } = setup();
+    const card = add('Card', 'app-card');
+    addProperty(doc, card.id, image);
+    expect(addProperty(doc, card.id, { ...title, name: ' image ' }).ok).toBe(false);
+    const area = add('Main', 'main', { contentArea: true });
+    expect(addProperty(doc, area.id, title).ok).toBe(false);
+  });
 
-    setContentArea(map, card.id, false);
-    expect(map.components[card.id].contentArea).toBeUndefined();
+  it('renames, deletes and copies to look-alikes that have no parts yet', () => {
+    const { doc, add } = setup();
+    const a = add('Card', 'a');
+    const b = add('Card', 'b');
+    const c = add('Card', 'c');
+    addProperty(doc, a.id, image);
+    addProperty(doc, a.id, title);
+    addProperty(doc, c.id, image);
+
+    const first = doc.components[a.id].properties![0];
+    expect(renameProperty(doc, a.id, first.id, { name: 'Picture' }).ok).toBe(true);
+    expect(copyProperties(doc, a.id, [b.id, c.id, a.id])).toEqual([b.id]);
+    expect(doc.components[b.id].properties?.map((p) => p.name)).toEqual(['Picture', 'Title']);
+
+    expect(deleteProperty(doc, b.id, doc.components[b.id].properties![0].id)).toBe(true);
+    expect(doc.components[b.id].properties).toHaveLength(1);
+  });
+
+  it('are dropped when a component becomes a content area', () => {
+    const { doc, add } = setup();
+    const card = add('Card', 'app-card');
+    addProperty(doc, card.id, image);
+    setContentArea(doc, card.id, true);
+    expect(doc.components[card.id].properties).toBeUndefined();
+  });
+});
+
+describe('export', () => {
+  it('numbers parts in tree order and builds the JSON tree', () => {
+    const { doc, add } = setup();
+    const area = add('Main', 'main', { contentArea: true });
+    const card = add('Card', 'main > app-card', { parentId: area.id });
+    const lone = add('Footer note', 'footer p');
+    addProperty(doc, card.id, image);
+    addProperty(doc, card.id, title);
+    addProperty(doc, lone.id, title);
+
+    expect(numberParts(doc).map((p) => [p.n, p.component.name, p.property.name])).toEqual([
+      [1, 'Card', 'Image'],
+      [2, 'Card', 'Title'],
+      [3, 'Footer note', 'Title'],
+    ]);
+
+    const items: ExportItem[] = [
+      { id: area.id, kind: 'area', name: 'Main', rect: { x: 0, y: 10, w: 500, h: 400 } },
+      { id: card.id, kind: 'component', name: 'Card', rect: { x: 10, y: 20, w: 200, h: 100 } },
+    ];
+    const json = buildExportJson(doc, items, {
+      exportedAt: '2026-12-30T00:00:00.000Z',
+      screenshot: 'shop.png',
+      width: 1200,
+      height: 3000,
+      scale: 2,
+    });
+
+    expect(json.page).toMatchObject({ url: url('/shop'), width: 1200, height: 3000, scale: 2 });
+    expect(json.screenshot).toBe('shop.png');
+    expect(json.areas).toHaveLength(1);
+    expect(json.areas[0].rect).toEqual({ x: 0, y: 10, w: 500, h: 400 });
+    expect(json.areas[0].children[0]).toMatchObject({ kind: 'component', name: 'Card' });
+    expect(json.areas[0].children[0].parts?.map((p) => [p.n, p.name, p.rect])).toEqual([
+      [1, 'Image', null],
+      [2, 'Title', null],
+    ]);
+    expect(json.components.map((c) => c.name)).toEqual(['Footer note']);
+    expect(json.components[0].rect).toBeNull();
   });
 });

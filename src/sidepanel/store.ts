@@ -4,22 +4,12 @@
  */
 import type { PanelMsg, PanelReply, PanelState } from '../shared/messages';
 
-export type TabName = 'page' | 'structure' | 'components' | 'learned' | 'data';
-
 export const store = {
   /** latest snapshot from the service worker (null until the first reply) */
   state: null as PanelState | null,
-  /** which tab of the panel is shown */
-  tab: 'page' as TabName,
-  /** page shown in the Structure editor */
-  selectedPage: null as string | null,
-  /** an export is running */
-  busy: false,
-  /** the user edited the rules form but has not applied it yet; do not overwrite it on refresh */
-  rulesDirty: false,
   toastText: '',
   /** which collapsible sections are expanded; survives re-renders */
-  openSections: new Set<string>(['suggestions', 'components']),
+  openSections: new Set<string>(['suggestions', 'marks']),
 };
 
 /** Value for the `open` attribute of a <details data-section="..."> element. */
@@ -85,7 +75,7 @@ export function scheduleRefresh(appRoot: HTMLElement) {
     const editing =
       !!active && appRoot.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
 
-    if (editing || store.rulesDirty) refreshPending = true;
+    if (editing) refreshPending = true;
     else void refresh();
   }, 150);
 }

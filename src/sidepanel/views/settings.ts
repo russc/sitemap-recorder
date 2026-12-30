@@ -34,10 +34,9 @@ export function settingsView({ state }: ViewContext): string {
         </select>
       </div>
 
-      <label class="row" title="Suggestions on a site also learn from names you gave on other sites">
-        <input type="checkbox" data-setting="shareLearning" ${checked(settings.shareLearning)}>
-        Share what is learned between sites
-      </label>
+      <div class="btns">
+        <button data-act="learned-reset" title="Forget the names the suggestions were learned from on this site">Forget learned names</button>
+      </div>
       <label class="row" title="Patches attachShadow so closed shadow roots can be inspected. Reload pages after changing.">
         <input type="checkbox" data-setting="forceOpenShadow" ${checked(settings.forceOpenShadow)}>
         Force open shadow roots

@@ -1,7 +1,6 @@
 /** Handles messages from the content script: page sync, picking components, suggestions. */
 import { moveExample, recordAccepted, recordRejected } from '../shared/learning';
 import type { ContentMsg, ContentReply } from '../shared/messages';
-import { originOf } from '../shared/normalize';
 import {
   addComponent,
   addProperty,
@@ -10,17 +9,15 @@ import {
   deleteProperty,
   patchComponent,
   renameComponent,
-  routeFor,
-  setParent,
   setContentArea,
+  setParent,
   setVariant,
-} from '../shared/sitemap';
+} from '../shared/doc';
+import { originOf, pageKeyOf } from '../shared/page-key';
 import { nameKey } from '../shared/types';
-import { deleteShotBlob } from '../shared/db';
 import { updateLearned } from './learned';
 import { afterMutation, broadcast, buildSync, updateBadge } from './messaging';
-import { captureComponentShot } from './screenshots';
-import { ensureTab, getMap, persistTabs, ready, tabStates, workingPage } from './state';
+import { ensureTab, getDoc, persistTabs, ready, tabStates } from './state';
 
 export async function handleContent(
   msg: ContentMsg,
@@ -36,20 +33,18 @@ export async function handleContent(
   const state = tabStates.get(tabId);
   if (!state) return {};
   const origin = state.origin;
+  const doc = await getDoc(state.url, state.title);
+  const key = doc.key;
 
   switch (msg.type) {
     case 'component:add': {
-      const map = await getMap(origin);
-      const page = workingPage(map, state);
-      if (!page) return { error: 'Add this page to the map first.' };
-
       const ids: string[] = [];
       const created: string[] = [];
       for (const draft of msg.drafts) {
-        const result = addComponent(map, { pageId: page.id, ...draft });
+        const result = addComponent(doc, draft);
         if (!result.ok) return { error: result.error };
         const { component } = result;
-        for (const childId of draft.adoptIds ?? []) setParent(map, childId, component.id);
+        for (const childId of draft.adoptIds ?? []) setParent(doc, childId, component.id);
         ids.push(component.id);
 
         if (result.created) {
@@ -64,23 +59,21 @@ export async function handleContent(
           );
         }
       }
-      await afterMutation(origin);
-      for (const id of created) void captureComponentShot(tabId, origin, id);
+      await afterMutation(key);
       return { ids, sync: await buildSync(state) };
     }
 
     case 'component:reject':
       await updateLearned(origin, (l) => recordRejected(l, msg.signature, msg.name));
-      await afterMutation(origin);
+      await afterMutation(key);
       return {};
 
     case 'component:update': {
-      const map = await getMap(origin);
-      const result = renameComponent(map, msg.id, msg.name);
+      const result = renameComponent(doc, msg.id, msg.name);
       if (!result.ok) return { error: result.error };
       const { component, previousName } = result;
-      if (msg.variant !== undefined) setVariant(map, msg.id, msg.variant);
-      if (msg.contentArea !== undefined) setContentArea(map, msg.id, msg.contentArea);
+      if (msg.variant !== undefined) setVariant(doc, msg.id, msg.variant);
+      if (msg.contentArea !== undefined) setContentArea(doc, msg.id, msg.contentArea);
       if (nameKey(previousName) !== nameKey(component.name)) {
         await updateLearned(origin, (l) =>
           moveExample(
@@ -93,56 +86,50 @@ export async function handleContent(
           ),
         );
       }
-      await afterMutation(origin);
+      await afterMutation(key);
       return { sync: await buildSync(state) };
     }
 
     case 'property:add': {
-      const map = await getMap(origin);
-      const result = addProperty(map, msg.componentId, msg.property);
+      const result = addProperty(doc, msg.componentId, msg.property);
       if (!result.ok) return { error: result.error };
-      await afterMutation(origin);
+      await afterMutation(key);
       return { sync: await buildSync(state) };
     }
 
     case 'property:delete': {
-      const map = await getMap(origin);
-      deleteProperty(map, msg.componentId, msg.propertyId);
-      await afterMutation(origin);
+      deleteProperty(doc, msg.componentId, msg.propertyId);
+      await afterMutation(key);
       return { sync: await buildSync(state) };
     }
 
     case 'property:apply': {
-      const map = await getMap(origin);
-      const changed = copyProperties(map, msg.fromId, msg.toIds);
-      await afterMutation(origin);
+      const changed = copyProperties(doc, msg.fromId, msg.toIds);
+      await afterMutation(key);
       return { ids: changed, sync: await buildSync(state) };
     }
 
     case 'component:delete': {
-      const map = await getMap(origin);
-      const shot = deleteComponent(map, msg.id);
-      if (shot) void deleteShotBlob(shot);
-      await afterMutation(origin);
+      deleteComponent(doc, msg.id);
+      await afterMutation(key);
       return { sync: await buildSync(state) };
     }
 
     case 'component:stale': {
-      const map = await getMap(origin);
       let changed = false;
       for (const id of msg.stale) {
-        if (map.components[id] && !map.components[id].stale) {
-          patchComponent(map, id, { stale: true });
+        if (doc.components[id] && !doc.components[id].stale) {
+          patchComponent(doc, id, { stale: true });
           changed = true;
         }
       }
       for (const id of msg.fresh) {
-        if (map.components[id]?.stale) {
-          patchComponent(map, id, { stale: undefined });
+        if (doc.components[id]?.stale) {
+          patchComponent(doc, id, { stale: undefined });
           changed = true;
         }
       }
-      if (changed) await afterMutation(origin);
+      if (changed) await afterMutation(key);
       return {};
     }
 
@@ -150,7 +137,7 @@ export async function handleContent(
       if (JSON.stringify(state.suggestions) !== JSON.stringify(msg.items)) {
         state.suggestions = msg.items;
         persistTabs();
-        broadcast(origin);
+        broadcast(key);
       }
       return {};
     }
@@ -161,17 +148,13 @@ export async function handleContent(
 async function syncPage(tabId: number, url: string, title: string): Promise<ContentReply> {
   const origin = originOf(url);
   if (!origin) return {};
-  const map = await getMap(origin);
   const previous = tabStates.get(tabId);
-  const previousUrl = previous?.origin === origin ? previous.url : undefined;
+  const previousKey = previous?.origin === origin ? pageKeyOf(previous.url) : undefined;
 
   const state = ensureTab(tabId, origin, url, title);
-  if (previousUrl && routeFor(map, previousUrl) !== routeFor(map, url)) {
-    state.workingPageId = undefined;
-    state.suggestions = [];
-  }
+  if (previousKey && previousKey !== pageKeyOf(url)) state.suggestions = [];
   persistTabs();
-  broadcast(origin);
+  broadcast(pageKeyOf(url));
   void updateBadge(tabId, state);
   return { sync: await buildSync(state) };
 }

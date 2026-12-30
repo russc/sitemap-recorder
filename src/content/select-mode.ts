@@ -10,11 +10,11 @@ import { FLUSH_EVENT } from '../shared/hooks';
 import { suggest } from '../shared/learning';
 import type {
   ComponentDraft,
-  ComponentView,
+  ExportItem,
+  ExportPrep,
   ContentReply,
   ContentSync,
   DraftSource,
-  MeasureReply,
   SuggestionItem,
 } from '../shared/messages';
 import { Confidence, Signature, similarity } from '../shared/signature';
@@ -164,23 +164,101 @@ export class SelectMode {
     this.schedule();
   }
 
-  /** Scroll the element into view and report its box, for the element screenshot. */
-  async measure(selectors: ComponentView['selectors']): Promise<MeasureReply | undefined> {
-    const el = querySelectors(selectors);
-    if (!el) return undefined;
-    const tall = boxOf(el).height > window.innerHeight * 0.9;
-    el.scrollIntoView({ block: tall ? 'start' : 'center', inline: 'center', behavior: 'instant' });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    const box = boxOf(el);
+  // ---------------------------------------------------------------- export
+
+  private savedScroll: { x: number; y: number } | null = null;
+  private hiddenFixed: { el: HTMLElement; visibility: string; priority: string }[] = [];
+
+  /** Where every mark is on the page right now (page pixels), plus the page size. Hides the overlay. */
+  exportPrepare(): ExportPrep {
+    this.overlay.popover.close();
+    this.overlay.setHidden(true);
+    this.savedScroll = { x: window.scrollX, y: window.scrollY };
+
+    const items: ExportItem[] = [];
+    const rectOf = (el: Element) => {
+      const box = boxOf(el);
+      return {
+        x: box.left + window.scrollX,
+        y: box.top + window.scrollY,
+        w: box.width,
+        h: box.height,
+      };
+    };
+    for (const view of this.sync?.components ?? []) {
+      const el = querySelectors(view.selectors);
+      if (!el || similarity(signatureOfElement(el), view.signature) < MIN_RESOLVE_SIMILARITY)
+        continue;
+      items.push({
+        id: view.id,
+        kind: view.contentArea ? 'area' : 'component',
+        name: view.name,
+        rect: rectOf(el),
+      });
+      for (const property of view.properties ?? []) {
+        const part = resolveRelative(el, property.path);
+        if (part) {
+          items.push({
+            id: `${view.id}|${property.id}`,
+            kind: 'part',
+            name: property.name,
+            rect: rectOf(part),
+          });
+        }
+      }
+    }
+
+    const doc = document.documentElement;
+    const body = document.body;
     return {
-      rect: { x: box.x, y: box.y, w: box.width, h: box.height },
+      width: Math.max(doc.scrollWidth, body?.scrollWidth ?? 0, window.innerWidth),
+      height: Math.max(doc.scrollHeight, body?.scrollHeight ?? 0, window.innerHeight),
       viewport: { w: window.innerWidth, h: window.innerHeight },
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      items,
     };
   }
 
-  setHidden(hidden: boolean) {
-    this.overlay.setHidden(hidden);
+  /**
+   * Scrolls to `y` and waits for the page to settle; returns where it actually is.
+   * From the second picture on, fixed and sticky elements are hidden so they do not repeat.
+   */
+  async exportScroll(y: number, hideFixed: boolean): Promise<number> {
+    if (hideFixed && !this.hiddenFixed.length) {
+      const hide = (root: ParentNode) => {
+        for (const el of root.querySelectorAll<HTMLElement>('*')) {
+          if (el.shadowRoot) hide(el.shadowRoot);
+          const position = getComputedStyle(el).position;
+          if (position !== 'fixed' && position !== 'sticky') continue;
+          this.hiddenFixed.push({
+            el,
+            visibility: el.style.getPropertyValue('visibility'),
+            priority: el.style.getPropertyPriority('visibility'),
+          });
+          el.style.setProperty('visibility', 'hidden', 'important');
+        }
+      };
+      hide(document.body);
+    }
+    window.scrollTo({ left: 0, top: y, behavior: 'instant' });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // lazy images and animations
+    return window.scrollY;
+  }
+
+  exportRestore() {
+    for (const { el, visibility, priority } of this.hiddenFixed) {
+      if (visibility) el.style.setProperty('visibility', visibility, priority);
+      else el.style.removeProperty('visibility');
+    }
+    this.hiddenFixed = [];
+    if (this.savedScroll) {
+      const { x, y } = this.savedScroll;
+      window.scrollTo({ left: x, top: y, behavior: 'instant' });
+    }
+    this.savedScroll = null;
+    this.overlay.setHidden(false);
   }
 
   // ---------------------------------------------------------------- scanning
@@ -355,9 +433,6 @@ export class SelectMode {
 
   private hudHtml(): string {
     if (!this.sync) return '';
-    if (!this.sync.page) {
-      return '<span class="warn">This page is not in the map yet.</span><br>Add it in the side panel, then pick components.';
-    }
     const named = this.resolved.size;
     const suggested = this.suggestions.length;
     const flash = this.flashHtml();
@@ -365,7 +440,7 @@ export class SelectMode {
       ? 'Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
       : 'Click an outline to name it';
     return (
-      `<b>Adding to ${escapeHtml(this.sync.page.name)}</b><br>` +
+      `<b>Marking ${escapeHtml(this.sync.page.title || 'this page')}</b><br>` +
       `${named} named &middot; ${suggested} suggested<br>` +
       `<span class="muted">${keys}<br>Shift+click uses the page normally</span>${flash}`
     );
@@ -436,11 +511,6 @@ export class SelectMode {
       );
       return;
     }
-    if (!this.sync?.page) {
-      this.flash('Add this page to the map first.');
-      return;
-    }
-
     switch (picked.kind) {
       case 'selected':
         return this.openEdit(picked.id, picked.el);

@@ -1,15 +1,6 @@
 /** Side panel entry point: wires events, then loads the first state. */
 import { MAP_CHANGED } from '../shared/messages';
-import {
-  onChange,
-  onClick,
-  onDragEnd,
-  onDragOver,
-  onDragStart,
-  onDrop,
-  onHover,
-  onHoverEnd,
-} from './actions';
+import { onChange, onClick, onHover, onHoverEnd } from './actions';
 import './render';
 import { clearRefreshPending, refresh, refreshPending, scheduleRefresh, store } from './store';
 
@@ -19,11 +10,7 @@ const refreshSoon = () => scheduleRefresh(app);
 app.addEventListener('click', (event) => void onClick(event));
 app.addEventListener('change', (event) => void onChange(event));
 
-// dragging pages in the Structure tab, and outlining elements on the page when hovering rows
-app.addEventListener('dragstart', onDragStart);
-app.addEventListener('dragover', onDragOver);
-app.addEventListener('dragend', onDragEnd);
-app.addEventListener('drop', (event) => void onDrop(event));
+// outlining elements on the page when hovering rows
 app.addEventListener('mouseover', onHover);
 app.addEventListener('mouseleave', onHoverEnd);
 
@@ -42,13 +29,13 @@ app.addEventListener(
 
 // a refresh that was skipped while the user was typing is replayed when they leave the field
 app.addEventListener('focusout', () => {
-  if (refreshPending && !store.rulesDirty) {
+  if (refreshPending) {
     clearRefreshPending();
     setTimeout(() => void refresh(), 50);
   }
 });
 
-// the service worker tells us when the map changed; browser events tell us the active tab changed
+// the service worker tells us when the annotations changed; browser events tell us the active tab changed
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === MAP_CHANGED) refreshSoon();
 });

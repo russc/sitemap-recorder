@@ -1,9 +1,9 @@
 /** Talking to tabs and the side panel: sync state, badge and change notifications. */
-import { unionExamples } from '../shared/learning';
+import { componentList } from '../shared/doc';
 import { ContentSync, MAP_CHANGED, ToContentMsg } from '../shared/messages';
-import { originOf } from '../shared/normalize';
-import { componentsOfPage } from '../shared/sitemap';
-import { TabState, getMap, persistMap, runtime, tabStates, workingPage } from './state';
+import { originOf, pageKeyOf } from '../shared/page-key';
+import { learnedFor } from './learned';
+import { TabState, getDoc, persistDoc, runtime, tabStates } from './state';
 
 export async function sendToTab(tabId: number, msg: ToContentMsg) {
   try {
@@ -13,36 +13,25 @@ export async function sendToTab(tabId: number, msg: ToContentMsg) {
   }
 }
 
-/** Learned examples used for suggestions: this site's, plus the shared ones when sharing is on. */
-export async function examplesFor(origin: string) {
-  const map = await getMap(origin);
-  return runtime.settings.shareLearning
-    ? unionExamples(map.learned, runtime.sharedLearned)
-    : map.learned;
-}
-
 export async function buildSync(state: TabState): Promise<ContentSync> {
-  const map = await getMap(state.origin);
-  const page = workingPage(map, state);
+  const doc = await getDoc(state.url, state.title);
   const { inspectAny, minConfidence, filters } = runtime.settings;
   return {
     selecting: state.selecting,
     settings: { inspectAny, minConfidence, filters },
-    page: page ? { id: page.id, name: page.name, kind: page.kind } : null,
-    components: page
-      ? componentsOfPage(map, page.id).map((c) => ({
-          id: c.id,
-          name: c.name,
-          variant: c.variant,
-          contentArea: c.contentArea,
-          properties: c.properties,
-          parentId: c.parentId,
-          selectors: c.selectors,
-          signature: c.signature,
-          stale: c.stale,
-        }))
-      : [],
-    learned: await examplesFor(state.origin),
+    page: { key: doc.key, title: state.title || doc.title },
+    components: componentList(doc).map((c) => ({
+      id: c.id,
+      name: c.name,
+      variant: c.variant,
+      contentArea: c.contentArea,
+      properties: c.properties,
+      parentId: c.parentId,
+      selectors: c.selectors,
+      signature: c.signature,
+      stale: c.stale,
+    })),
+    learned: learnedFor(state.origin),
   };
 }
 
@@ -53,18 +42,17 @@ export async function pushSync(tabId: number) {
   void updateBadge(tabId, state);
 }
 
-/** Sync every tab that shows this origin (or all tabs). */
-export async function pushSyncAll(origin?: string) {
+/** Sync every tab that shows this page (or all tabs). */
+export async function pushSyncAll(key?: string) {
   for (const [tabId, state] of tabStates) {
-    if (!origin || state.origin === origin) await pushSync(tabId);
+    if (!key || pageKeyOf(state.url) === key) await pushSync(tabId);
   }
 }
 
 export async function updateBadge(tabId: number, state: TabState) {
   try {
-    const map = await getMap(state.origin);
-    const page = workingPage(map, state);
-    const count = page ? componentsOfPage(map, page.id).length : 0;
+    const doc = await getDoc(state.url, state.title);
+    const count = Object.keys(doc.components).length;
     await chrome.action.setBadgeText({
       tabId,
       text: state.selecting ? 'SEL' : count ? String(count) : '',
@@ -79,15 +67,15 @@ export async function updateBadge(tabId: number, state: TabState) {
 }
 
 /** Tells the side panel that something changed. */
-export function broadcast(origin?: string) {
-  chrome.runtime.sendMessage({ type: MAP_CHANGED, origin }).catch(() => undefined);
+export function broadcast(key?: string) {
+  chrome.runtime.sendMessage({ type: MAP_CHANGED, key }).catch(() => undefined);
 }
 
-/** Persist, notify the panel and re-sync the tabs of this origin. */
-export async function afterMutation(origin: string) {
-  persistMap(origin);
-  broadcast(origin);
-  await pushSyncAll(origin);
+/** Persist, notify the panel and re-sync the tabs showing this page. */
+export async function afterMutation(key: string) {
+  persistDoc(key);
+  broadcast(key);
+  await pushSyncAll(key);
 }
 
 export const tabOrigin = (url?: string) => (url ? originOf(url) : null);

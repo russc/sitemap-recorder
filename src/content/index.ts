@@ -1,8 +1,8 @@
 /**
  * Content script entry: connects the page to the service worker.
  *
- * It reports the current URL (so the extension knows which page of the map
- * this is) and forwards messages to the select mode.
+ * It reports the current URL (so the extension knows which page is being
+ * annotated) and forwards messages to the select mode.
  */
 import { HINT_EVENT } from '../shared/hooks';
 import type { ContentMsg, ContentReply, ToContentMsg } from '../shared/messages';
@@ -58,15 +58,14 @@ function main() {
       case 'sync':
         select.applySync(msg.sync);
         break;
-      case 'measure':
-        void select.measure(msg.selectors).then((reply) => sendResponse(reply ?? null));
+      case 'exportPrepare':
+        sendResponse(select.exportPrepare());
+        return false;
+      case 'exportScroll':
+        void select.exportScroll(msg.y, msg.hideFixed).then((y) => sendResponse(y));
         return true;
-      case 'prepareShot':
-        select.setHidden(true);
-        setTimeout(() => sendResponse(true), 80);
-        return true;
-      case 'restoreShot':
-        select.setHidden(false);
+      case 'exportRestore':
+        select.exportRestore();
         break;
       case 'rescan':
         select.rescan();
