@@ -171,6 +171,24 @@ export function rectOf(el: Element): Rect {
   };
 }
 
+/** Union of several element boxes in viewport coordinates. */
+export function unionBoxOf(elements: Element[]): DOMRect | null {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const el of elements) {
+    const r = boxOf(el);
+    if (r.width < 1 || r.height < 1) continue;
+    left = Math.min(left, r.left);
+    top = Math.min(top, r.top);
+    right = Math.max(right, r.right);
+    bottom = Math.max(bottom, r.bottom);
+  }
+  if (left === Infinity) return null;
+  return new DOMRect(left, top, right - left, bottom - top);
+}
+
 // ------------------------------------------------------------------ labels
 
 export function deepText(node: Node, limit = 200): string {

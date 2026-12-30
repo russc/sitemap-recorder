@@ -65,6 +65,7 @@ export function normalizeDoc(doc: PageDoc): PageDoc {
     if (!ELEMENT_KINDS.includes(c.kind)) c.kind = c.contentArea ? 'area' : 'component';
     delete c.contentArea;
     delete c.properties;
+    delete (c as ComponentInstance & { groupMembers?: string[] }).groupMembers;
   }
   return doc;
 }

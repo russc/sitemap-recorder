@@ -91,7 +91,7 @@ describe('kinds', () => {
     const card = add('Card', 'app-card');
     const title = add('Title', 'h3', undefined, 'property');
     expect([area.kind, card.kind, title.kind]).toEqual(['area', 'component', 'property']);
-    expect(componentTitle(area)).toBe('Content Area - Main');
+    expect(componentTitle(area)).toBe('Grouping - Main');
     expect(componentTitle(card)).toBe('Card');
     expect(componentTitle(title)).toBe('Title');
     expect(doc.components[area.id].kind).toBe('area');
@@ -104,7 +104,7 @@ describe('kinds', () => {
       'Card - Alert',
     );
     expect(componentTitle({ name: 'Main', kind: 'area', variant: 'Wide' })).toBe(
-      'Content Area - Main - Wide',
+      'Grouping - Main - Wide',
     );
   });
 

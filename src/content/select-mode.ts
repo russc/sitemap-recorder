@@ -23,8 +23,12 @@ import { KINDS, kindIconSvg } from '../shared/kinds';
 import { componentTitle, type ElementKind } from '../shared/types';
 import { Candidate, CandidateFilters, findCandidates } from './candidates';
 import {
+  type ExportScrollContext,
   detectExportScroller,
   exportPageRect,
+  exportPageRectUnion,
+  exportScrollTop,
+  isIonicShell,
   scrollExportTo,
 } from './scroll-root';
 import {
@@ -36,6 +40,7 @@ import {
   isVisible,
   querySelectors,
   rectOf,
+  unionBoxOf,
 } from './dom';
 import { signatureOfElement, textOfElement } from './features';
 import { Box, Overlay } from './overlay';
@@ -171,7 +176,7 @@ export class SelectMode {
 
   private savedScroll: { x: number; y: number } | null = null;
   private savedScrollerTop: number | null = null;
-  private exportScroller: HTMLElement | null = null;
+  private scrollCtx: ExportScrollContext | null = null;
   /** fixed/sticky chrome seen at the top (from scroll 0); kept hidden on every later tile */
   private pinnedChrome = new Set<HTMLElement>();
   private hiddenFixed: {
@@ -189,46 +194,46 @@ export class SelectMode {
     this.overlay.popover.close();
     this.overlay.setHidden(true);
     this.savedScroll = { x: window.scrollX, y: window.scrollY };
-    const { el, pageWidth, pageHeight } = await detectExportScroller();
-    this.exportScroller = el;
-    this.savedScrollerTop = el ? el.scrollTop : null;
-    await this.scrollAndSettle(0, 500);
+    this.scrollCtx = await detectExportScroller();
+    this.savedScrollerTop = this.scrollCtx.scrollEl?.scrollTop ?? null;
+    await this.scrollAndSettle(0, this.scrollCtx.ionHost ? 700 : 500);
     this.catalogPinnedChrome();
     await this.applyExportChromeHiding();
 
     const items: ExportItem[] = [];
-    const rectOf = (node: Element) => {
-      const r = exportPageRect(node, this.exportScroller);
-      return { x: r.x, y: r.y, w: r.w, h: r.h };
-    };
-    for (const view of this.sync?.components ?? []) {
+    const views = this.sync?.components ?? [];
+    for (const view of views) {
       const el = querySelectors(view.selectors);
       if (!el || similarity(signatureOfElement(el), view.signature) < MIN_RESOLVE_SIMILARITY)
         continue;
+      const outline =
+        view.kind === 'area'
+          ? exportPageRectUnion(this.outlineElements(view), this.scrollCtx)
+          : exportPageRect(el, this.scrollCtx);
       items.push({
         id: view.id,
         kind: view.kind,
         name: view.name,
         variant: view.variant,
-        rect: rectOf(el),
+        rect: { x: outline.x, y: outline.y, w: outline.w, h: outline.h },
       });
     }
 
     return {
-      width: pageWidth,
-      height: pageHeight,
+      width: this.scrollCtx.pageWidth,
+      height: this.scrollCtx.pageHeight,
       viewport: { w: window.innerWidth, h: window.innerHeight },
-      scrollX: this.exportScroller?.scrollLeft ?? window.scrollX,
-      scrollY: this.exportScroller?.scrollTop ?? window.scrollY,
+      scrollX: this.scrollCtx.scrollEl?.scrollLeft ?? window.scrollX,
+      scrollY: exportScrollTop(this.scrollCtx),
       items,
     };
   }
 
   /** Scrolls to `y`, hides header chrome, and waits for the page to settle. */
   async exportScroll(y: number): Promise<number> {
-    await this.scrollAndSettle(y, 350);
+    await this.scrollAndSettle(y, this.scrollCtx?.ionHost ? 450 : 350);
     await this.applyExportChromeHiding();
-    return this.exportScroller?.scrollTop ?? window.scrollY;
+    return exportScrollTop(this.scrollCtx);
   }
 
   private async waitForPaint() {
@@ -278,14 +283,27 @@ export class SelectMode {
   }
 
   private async applyExportChromeHiding() {
+    const ionic = isIonicShell();
     for (let pass = 0; pass < 6; pass++) {
       this.rehidePinnedChrome();
-      const a = this.hideNewPinnedChrome();
-      const b = this.hideViewportTopChrome();
+      const a = this.hideNewPinnedChrome(ionic);
+      const b = ionic ? this.hideIonicChrome() : this.hideViewportTopChrome();
       if (!a && !b) break;
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     await this.waitForPaint();
+  }
+
+  /** Ionic shell: hide tab bar / header chrome only (avoid blanking ion-content). */
+  private hideIonicChrome(): boolean {
+    let hidden = false;
+    for (const el of document.querySelectorAll('ion-header, ion-footer, ion-tab-bar')) {
+      if (el instanceof HTMLElement) {
+        this.hidePinnedElement(el);
+        hidden = true;
+      }
+    }
+    return hidden;
   }
 
   private hiddenSet() {
@@ -328,11 +346,12 @@ export class SelectMode {
   }
 
   /** Hides fixed/sticky elements not hidden yet. */
-  private hideNewPinnedChrome(): boolean {
+  private hideNewPinnedChrome(skipInsideIonContent = false): boolean {
     const already = this.hiddenSet();
     let hidden = false;
     this.forEachElement((el) => {
       if (already.has(el) || !this.isPinned(el)) return;
+      if (skipInsideIonContent && el.closest('ion-content')) return;
       this.hidePinnedElement(el);
       hidden = true;
     });
@@ -341,10 +360,10 @@ export class SelectMode {
 
   /** Scrolls to `y`, then waits for lazy images, animations and headers that slide in or out. */
   private async scrollAndSettle(y: number, wait: number): Promise<number> {
-    scrollExportTo(this.exportScroller, y);
+    await scrollExportTo(this.scrollCtx, y);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await new Promise((resolve) => setTimeout(resolve, wait));
-    return this.exportScroller?.scrollTop ?? window.scrollY;
+    return exportScrollTop(this.scrollCtx);
   }
 
   exportRestore() {
@@ -354,8 +373,12 @@ export class SelectMode {
     }
     this.hiddenFixed = [];
     this.pinnedChrome.clear();
-    if (this.exportScroller && this.savedScrollerTop !== null) {
-      this.exportScroller.scrollTop = this.savedScrollerTop;
+    const scrollEl = this.scrollCtx?.scrollEl;
+    const ionHost = this.scrollCtx?.ionHost;
+    if (ionHost?.scrollToPoint && this.savedScrollerTop !== null) {
+      void ionHost.scrollToPoint(0, this.savedScrollerTop, 0);
+    } else if (scrollEl && this.savedScrollerTop !== null) {
+      scrollEl.scrollTop = this.savedScrollerTop;
     }
     if (this.savedScroll) {
       const { x, y } = this.savedScroll;
@@ -363,7 +386,7 @@ export class SelectMode {
     }
     this.savedScroll = null;
     this.savedScrollerTop = null;
-    this.exportScroller = null;
+    this.scrollCtx = null;
     this.overlay.setHidden(false);
   }
 
@@ -463,6 +486,65 @@ export class SelectMode {
     });
   }
 
+  /** Marks nested under a grouping in the tree (via Inside). */
+  private nestedUnderGrouping(groupId: string): string[] {
+    const out: string[] = [];
+    const walk = (parentId: string) => {
+      for (const c of this.sync?.components ?? []) {
+        if (c.parentId === parentId && c.id !== groupId) {
+          out.push(c.id);
+          walk(c.id);
+        }
+      }
+    };
+    walk(groupId);
+    return out;
+  }
+
+  /** Elements whose boxes form a grouping outline (self, nested marks, DOM-contained marks). */
+  private outlineElements(view: { id: string; kind: ElementKind }): Element[] {
+    const primary = this.resolved.get(view.id);
+    if (!primary || view.kind !== 'area') return primary ? [primary] : [];
+    const els: Element[] = [primary];
+    const seen = new Set<string>([view.id]);
+    const push = (id: string) => {
+      if (seen.has(id)) return;
+      const el = this.resolved.get(id);
+      if (!el) return;
+      seen.add(id);
+      els.push(el);
+    };
+    for (const id of this.nestedUnderGrouping(view.id)) push(id);
+    for (const [id, inner] of this.resolved) {
+      if (seen.has(id)) continue;
+      if (!composedContains(primary, inner)) continue;
+      const kind = this.sync?.components.find((c) => c.id === id)?.kind;
+      if (kind === 'property') continue;
+      push(id);
+    }
+    return els;
+  }
+
+  private boxForGrouping(
+    view: { id: string; kind: ElementKind; name: string; variant?: string },
+    kind: Box['kind'],
+  ): Box | null {
+    const els =
+      view.kind === 'area' ? this.outlineElements(view) : [this.resolved.get(view.id)!].filter(Boolean);
+    const union = unionBoxOf(els);
+    if (!union || union.width < 2 || union.height < 2) return null;
+    if (union.bottom < 0 || union.right < 0 || union.top > window.innerHeight || union.left > window.innerWidth)
+      return null;
+    return {
+      x: union.left,
+      y: union.top,
+      w: union.width,
+      h: union.height,
+      kind,
+      label: componentTitle(view),
+    };
+  }
+
   private boxFor(el: Element, kind: Box['kind'], label?: string): Box | null {
     if (!el.isConnected) return null;
     const r = boxOf(el);
@@ -477,15 +559,10 @@ export class SelectMode {
     const boxes: Box[] = [];
     const add = (box: Box | null) => box && boxes.push(box);
 
-    // marked elements, areas first so the things inside them are drawn on top
     const views = (this.sync?.components ?? []).filter((v) => this.resolved.has(v.id));
     for (const kind of ['area', 'component', 'property'] as ElementKind[]) {
       for (const view of views.filter((v) => v.kind === kind)) {
-        const box = this.boxFor(
-          this.resolved.get(view.id)!,
-          view.id === this.highlightId ? 'highlight' : kind,
-          componentTitle(view),
-        );
+        const box = this.boxForGrouping(view, view.id === this.highlightId ? 'highlight' : kind);
         if (box) add({ ...box, icon: kind });
       }
     }
@@ -811,14 +888,19 @@ export class SelectMode {
   private draftFor(el: Element, name: string, kind: ElementKind, variant = ''): ComponentDraft {
     const parent = this.innermostHolderAround(el);
     // a property holds nothing, so it adopts nothing
-    const adoptIds = (kind === 'property' ? [] : [...this.resolved])
-      .filter(([id, inner]) => {
-        if (inner === el || !composedContains(el, inner)) return false;
-        const parentId = this.sync?.components.find((c) => c.id === id)?.parentId;
-        const parentEl = parentId ? this.resolved.get(parentId) : undefined;
-        return !parentEl || !composedContains(el, parentEl) || parentEl === el;
-      })
-      .map(([id]) => id);
+    const adoptSet = new Set(
+      (kind === 'property' ? [] : [...this.resolved])
+        .filter(([id, inner]) => {
+          if (inner === el || !composedContains(el, inner)) return false;
+          const parentId = this.sync?.components.find((c) => c.id === id)?.parentId;
+          const parentEl = parentId ? this.resolved.get(parentId) : undefined;
+          return !parentEl || !composedContains(el, parentEl) || parentEl === el;
+        })
+        .map(([id]) => id),
+    );
+    if (kind === 'area') {
+      for (const id of this.followingSiblingMemberIds(el) ?? []) adoptSet.add(id);
+    }
 
     return {
       name,
@@ -830,11 +912,45 @@ export class SelectMode {
       rect: rectOf(el),
       text: textOfElement(el) || undefined,
       parentId: parent,
-      adoptIds,
+      adoptIds: adoptSet.size ? [...adoptSet] : undefined,
     };
   }
 
-  /** The deepest content area or component that contains `el` (a property holds nothing). */
+  /** Direct child of `ancestor` on the path down to `el` (for sibling order under a shared parent). */
+  private directChildOf(ancestor: Element, el: Element): Element | null {
+    let node: Element | null = el;
+    while (node) {
+      if (composedParent(node) === ancestor) return node;
+      node = composedParent(node) as Element | null;
+    }
+    return null;
+  }
+
+  /** Following sibling marks under the same DOM parent (not earlier ones); nested via Inside. */
+  private followingSiblingMemberIds(el: Element): string[] | undefined {
+    const parent = composedParent(el);
+    if (!parent) return undefined;
+    const anchor = this.directChildOf(parent, el);
+    if (!anchor) return undefined;
+    const kids = [...parent.children];
+    const anchorIdx = kids.indexOf(anchor);
+    if (anchorIdx < 0) return undefined;
+    const ids: string[] = [];
+    for (const [id, other] of this.resolved) {
+      if (other === el) continue;
+      const otherAnchor = this.directChildOf(parent, other);
+      if (!otherAnchor || otherAnchor === anchor) continue;
+      const otherIdx = kids.indexOf(otherAnchor);
+      if (otherIdx <= anchorIdx) continue;
+      if (composedContains(el, other) || composedContains(other, el)) continue;
+      const kind = this.sync?.components.find((c) => c.id === id)?.kind;
+      if (kind === 'property') continue;
+      ids.push(id);
+    }
+    return ids.length ? ids : undefined;
+  }
+
+  /** The deepest grouping or component that contains `el` (a property holds nothing). */
   private innermostHolderAround(el: Element): string | undefined {
     let best: { id: string; el: Element } | undefined;
     for (const [id, other] of this.resolved) {

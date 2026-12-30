@@ -1,8 +1,8 @@
 /**
  * Data model: the annotations of one page.
  *
- * A page holds the elements you marked: content areas (regions that hold other
- * things), components (reusable pieces) and properties (the details of a component).
+ * A page holds the elements you marked: groupings (outlines over related marks),
+ * components (reusable pieces) and properties (the details of a component).
  */
 import type { Signature } from './signature';
 
@@ -32,12 +32,12 @@ export type ElementKind = 'area' | 'component' | 'property';
 
 export const ELEMENT_KINDS: ElementKind[] = ['area', 'component', 'property'];
 
-/** An element you named on the page: a content area, a component or a property. */
+/** An element you named on the page: a grouping, a component or a property. */
 export interface ComponentInstance {
   id: string;
   /** what it was marked as */
   kind: ElementKind;
-  /** enclosing content area or component, if any (a property never holds anything) */
+  /** enclosing grouping or component, if any (a property never holds anything) */
   parentId?: string;
   /** free-text name chosen by you */
   name: string;
@@ -86,11 +86,11 @@ export interface LearnedExample {
 // ---------------------------------------------------------------- shared helpers
 
 /**
- * What a mark is called on screen: content areas are prefixed ("Content Area - Main") and a
+ * What a mark is called on screen: groupings are prefixed ("Grouping - Main") and a
  * variant is appended ("Card - Alert").
  */
 export const componentTitle = (c: { name: string; kind: ElementKind; variant?: string }) => {
-  const named = c.kind === 'area' ? `Content Area - ${c.name}` : c.name;
+  const named = c.kind === 'area' ? `Grouping - ${c.name}` : c.name;
   return c.variant ? `${named} - ${c.variant}` : named;
 };
 

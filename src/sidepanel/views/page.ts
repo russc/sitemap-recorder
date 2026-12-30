@@ -59,7 +59,6 @@ function kindButtons(id: string, current: ElementKind): string {
 function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number): string {
   const c = node.component;
   const info = KINDS[c.kind];
-  // only content areas and components can hold things
   const holders = Object.values(ctx.doc.components)
     .filter((o) => o.id !== c.id && o.kind !== 'property')
     .map(
@@ -81,9 +80,12 @@ function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number):
             : ''
         }
         ${c.stale ? '<div class="muted small"><span class="pill bad">not found on page</span></div>' : ''}
-        <select data-comp-parent="${esc(c.id)}" title="Inside">
-          <option value="">Not inside anything</option>${holders}
-        </select>
+        <label class="field stack">
+          <span class="muted small">Inside</span>
+          <select data-comp-parent="${esc(c.id)}" title="Nesting and grouping outlines">
+            <option value="">Not inside anything</option>${holders}
+          </select>
+        </label>
       </div>
       <div class="stack">
         <button class="small danger" data-act="comp-delete" data-id="${esc(c.id)}" title="Remove">&#10005;</button>
@@ -98,7 +100,7 @@ function marksView(ctx: ViewContext): string {
     .map((n) => componentRow(ctx, n, 0))
     .join('');
   const hint = ctx.state.selecting
-    ? 'Click any element on the page and say whether it is a content area, a component or a property.'
+    ? 'Click any element on the page and say whether it is a grouping, a component or a property.'
     : 'Press "Select", then click elements on the page to mark them.';
 
   return `

@@ -4,7 +4,7 @@ A Chrome extension for annotating one web page at a time. You mark elements as o
 
 | Kind             | Colour | Icon  | What it is                                                    |
 | ---------------- | ------ | ----- | ------------------------------------------------------------- |
-| **Content area** | blue   | frame | a region that holds other things (header, sidebar, main area) |
+| **Grouping** | blue   | frame | outlines related marks (siblings, children) in one dashed box |
 | **Component**    | green  | cube  | a reusable piece (a card, a form)                             |
 | **Property**     | purple | tag   | a detail of something (a card's image, title, price)          |
 
@@ -26,8 +26,8 @@ npm run build        # writes the extension to dist/
 ## Use
 
 1. **Select.** Press **Select** in the panel (or `Alt+Shift+H`). Nothing is outlined up front: move the pointer over the page and the element under it is highlighted. `↑` / `↓` pick a larger or smaller element than the one under the pointer (for example the whole card instead of its title).
-2. **Say what it is.** Click the element. A box asks for three things: pick **Content area**, **Component** or **Property** (or press `Alt+1` / `Alt+2` / `Alt+3`), type a name and press `Enter`. A component can also get a **Variant** (for example "Horizontal"). Click a marked element again to rename it, change its kind or delete it.
-   - Marks nest by position: whatever you mark inside a content area or component becomes its child, and marking a larger element adopts the marks inside it. A property holds nothing. The panel's "Inside" setting fixes the nesting by hand, and the three buttons on each row change the kind.
+2. **Say what it is.** Click the element. A box asks for three things: pick **Grouping**, **Component** or **Property** (or press `Alt+1` / `Alt+2` / `Alt+3`), type a name and press `Enter`. A component can also get a **Variant** (for example "Horizontal"). Click a marked element again to rename it, change its kind or delete it.
+   - Marks nest by position: whatever you mark inside a grouping or component becomes its child, and marking a larger element adopts the marks inside it. A **grouping** draws one dashed outline around itself, marks nested under it in the tree, and any marks still inside it on the page. When you create a grouping, **following** sibling marks on the same DOM parent are placed inside it automatically (earlier siblings are not); change nesting anytime with **Inside** on each mark. A property holds nothing.
    - "Also use this name for N similar elements" marks every look-alike on the page the same way in one go.
    - Hold `Shift` while clicking to use the page normally.
 3. **Suggestions.** After you marked a few elements, look-alikes are found and outlined with dashed amber boxes, a `Name?` label and the icon of the kind they would get. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects, or accept and reject them in the panel. Nothing is saved until you accept it.

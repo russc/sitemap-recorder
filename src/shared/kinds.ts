@@ -22,11 +22,11 @@ export interface KindInfo {
 export const KINDS: Record<ElementKind, KindInfo> = {
   area: {
     kind: 'area',
-    label: 'Content area',
+    label: 'Grouping',
     color: '#2563eb',
     tint: 'rgba(37, 99, 235, 0.08)',
-    // a page frame with a header and a sidebar
-    icon: 'M4 4h16v16H4z M4 9h16 M10 9v11',
+    // rounded frame with a second box beside it (group of regions)
+    icon: 'M3 7h8v10H3z M13 7h8v10h-8z',
   },
   component: {
     kind: 'component',

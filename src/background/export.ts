@@ -170,7 +170,7 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
       type: 'exportScroll',
       y: unique[i],
     })) as number | undefined;
-    await sleep(80);
+    await sleep(120);
     tiles.push({ y: actual ?? unique[i], bitmap: await captureTile(tab.windowId) });
   }
 
