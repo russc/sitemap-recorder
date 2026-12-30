@@ -39,9 +39,8 @@ export const ready = (async () => {
   ]);
   const saved = (local.settings as Partial<Settings>) ?? {};
   runtime.settings = {
-    ...DEFAULT_SETTINGS,
-    ...saved,
-    filters: { ...DEFAULT_SETTINGS.filters, ...(saved.filters ?? {}) },
+    forceOpenShadow: saved.forceOpenShadow ?? DEFAULT_SETTINGS.forceOpenShadow,
+    minConfidence: saved.minConfidence ?? DEFAULT_SETTINGS.minConfidence,
   };
   runtime.learned = (local.learned as Record<string, LearnedExample[]>) ?? {};
   // data of earlier versions (site maps, design systems) is not used any more

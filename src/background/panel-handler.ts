@@ -97,11 +97,7 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
 
     case 'panel:setSettings': {
       const before = runtime.settings;
-      runtime.settings = {
-        ...before,
-        ...msg.settings,
-        filters: { ...before.filters, ...(msg.settings.filters ?? {}) },
-      } as Settings;
+      runtime.settings = { ...before, ...msg.settings } as Settings;
       await saveSettings();
       if (runtime.settings.forceOpenShadow !== before.forceOpenShadow) {
         await applyForceOpen(runtime.settings.forceOpenShadow);

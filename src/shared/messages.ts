@@ -17,32 +17,15 @@ import type {
 
 // ---------------------------------------------------------------- settings
 
-/** Which kinds of elements are outlined as candidates in select mode. */
-export interface CandidateFilters {
-  /** custom elements, Angular component hosts, ion-* components */
-  components: boolean;
-  /** header, nav, footer, aside, form, table, dialog, ARIA landmarks and widgets */
-  landmarks: boolean;
-  /** siblings that share one structure (cards, list rows) */
-  repeated: boolean;
-  /** buttons, inputs and anything with a click listener */
-  controls: boolean;
-}
-
 export interface Settings {
   forceOpenShadow: boolean;
-  /** allow selecting any element, not just candidates */
-  inspectAny: boolean;
   /** lowest confidence at which suggestions are shown */
   minConfidence: Confidence;
-  filters: CandidateFilters;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   forceOpenShadow: false,
-  inspectAny: false,
   minConfidence: 'medium',
-  filters: { components: true, landmarks: true, repeated: true, controls: true },
 };
 
 // ---------------------------------------------------------------- shared shapes
@@ -63,7 +46,7 @@ export interface ComponentView {
 /** Everything the content script needs to know about the current tab. */
 export interface ContentSync {
   selecting: boolean;
-  settings: Pick<Settings, 'inspectAny' | 'minConfidence' | 'filters'>;
+  settings: Pick<Settings, 'minConfidence'>;
   /** the page being annotated */
   page: { key: string; title: string };
   components: ComponentView[];

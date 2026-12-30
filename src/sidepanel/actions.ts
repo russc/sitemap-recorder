@@ -94,11 +94,6 @@ export async function onChange(event: Event) {
       toast('Reload the pages you inspect for this to take effect.');
   } else if (data.settingValue) {
     message = { type: 'panel:setSettings', settings: { [data.settingValue]: input.value } };
-  } else if (data.filter) {
-    message = {
-      type: 'panel:setSettings',
-      settings: { filters: { [data.filter]: checked } as never },
-    };
   } else if (doc) {
     message = messageForField(doc.key, input);
   }

@@ -11,15 +11,7 @@ import { Popover } from './popover';
 const NARROW_LABELED = 110;
 
 export type BoxKind =
-  | 'candidate'
-  | 'hover'
-  | 'selected'
-  | 'suggestion'
-  | 'focus'
-  | 'similar'
-  | 'highlight'
-  | 'part'
-  | 'labeled';
+  'hover' | 'selected' | 'suggestion' | 'focus' | 'similar' | 'highlight' | 'part' | 'labeled';
 
 export interface Box {
   x: number;

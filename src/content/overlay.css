@@ -46,11 +46,6 @@
   text-overflow: ellipsis;
 }
 
-/* a possible component */
-.box.candidate {
-  border: 1px solid rgba(37, 99, 235, 0.45);
-  background: rgba(37, 99, 235, 0.03);
-}
 .box.hover {
   border: 2px solid #2563eb;
   background: rgba(37, 99, 235, 0.12);

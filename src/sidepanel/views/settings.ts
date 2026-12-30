@@ -1,30 +1,13 @@
-/** Select-mode settings: what gets outlined, suggestion strictness, learning scope. */
+/** Select-mode settings: suggestion strictness, learning, shadow roots. */
 import { isOpen } from '../store';
 import type { ViewContext } from './context';
 
 export function settingsView({ state }: ViewContext): string {
   const { settings } = state;
   const checked = (on: boolean) => (on ? 'checked' : '');
-  const filter = (key: string, label: string, hint: string) => `
-    <label class="row" title="${hint}">
-      <input type="checkbox" data-filter="${key}" ${checked(settings.filters[key as keyof typeof settings.filters])}>
-      ${label}
-    </label>`;
-
   return `
     <details data-section="settings" ${isOpen('settings')}>
       <summary>Select mode settings</summary>
-
-      <h3>Outline these as candidates</h3>
-      ${filter('components', 'Web / Angular / Ionic components', 'Custom elements, Angular hosts, ion-* tags')}
-      ${filter('landmarks', 'Landmarks and widgets', 'header, nav, footer, form, table, dialog, ARIA roles')}
-      ${filter('repeated', 'Repeated structures', 'Cards and list rows that look alike')}
-      ${filter('controls', 'Controls', 'Buttons, inputs and clickable elements')}
-
-      <label class="row">
-        <input type="checkbox" data-setting="inspectAny" ${checked(settings.inspectAny)}>
-        Inspect any element (pick things that are not outlined)
-      </label>
 
       <div class="field">
         <label>Show suggestions with at least this confidence</label>

@@ -15,10 +15,10 @@ export async function sendToTab(tabId: number, msg: ToContentMsg) {
 
 export async function buildSync(state: TabState): Promise<ContentSync> {
   const doc = await getDoc(state.url, state.title);
-  const { inspectAny, minConfidence, filters } = runtime.settings;
+  const { minConfidence } = runtime.settings;
   return {
     selecting: state.selecting,
-    settings: { inspectAny, minConfidence, filters },
+    settings: { minConfidence },
     page: { key: doc.key, title: state.title || doc.title },
     components: componentList(doc).map((c) => ({
       id: c.id,

@@ -2,7 +2,6 @@
  * Finds the elements on a page that could reasonably be reusable components.
  * This is a heuristic: anything it misses can still be picked with "inspect any element".
  */
-import type { CandidateFilters } from '../shared/messages';
 import { Signature } from '../shared/signature';
 import {
   HEATMAP_HOST_ID,
@@ -13,6 +12,18 @@ import {
   matchesInteractive,
 } from './dom';
 import { childShape, signatureOfElement } from './features';
+
+/** Which kinds of elements count as candidates (they are only used to find look-alikes). */
+export interface CandidateFilters {
+  /** custom elements, Angular component hosts, ion-* components */
+  components: boolean;
+  /** header, nav, footer, aside, form, table, dialog, ARIA landmarks and widgets */
+  landmarks: boolean;
+  /** siblings that share one structure (cards, list rows) */
+  repeated: boolean;
+  /** buttons, inputs and anything with a click listener */
+  controls: boolean;
+}
 
 export type CandidateKind = keyof CandidateFilters;
 

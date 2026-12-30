@@ -1,5 +1,5 @@
 /**
- * Select mode: outline candidate components, let the user pick and name them,
+ * Select mode: let the user click any element and name it,
  * show suggestions learned from earlier labels.
  *
  * The page's own click handling is suppressed while this mode is on
@@ -19,7 +19,7 @@ import type {
 } from '../shared/messages';
 import { Confidence, Signature, similarity } from '../shared/signature';
 import { componentTitle } from '../shared/types';
-import { Candidate, findCandidates } from './candidates';
+import { Candidate, CandidateFilters, findCandidates } from './candidates';
 import {
   boxOf,
   buildSelectors,
@@ -49,7 +49,7 @@ interface Suggested {
 type Pick =
   | { kind: 'selected'; id: string; el: Element }
   | { kind: 'suggestion'; suggestion: Suggested; el: Element }
-  | { kind: 'candidate' | 'any'; el: Element };
+  | { kind: 'any'; el: Element };
 
 /** What the popover is currently about. */
 interface Target {
@@ -59,6 +59,13 @@ interface Target {
 }
 
 /** Looks as similar as this count as "the same kind of element" for name-all-similar. */
+/** Suggestions look at every kind of candidate; nothing is outlined until it is suggested. */
+const ALL_KINDS: CandidateFilters = {
+  components: true,
+  landmarks: true,
+  repeated: true,
+  controls: true,
+};
 const SIMILAR_THRESHOLD = 0.95;
 const MIN_RESOLVE_SIMILARITY = 0.55;
 
@@ -94,7 +101,6 @@ export class SelectMode {
   private active = false;
 
   private candidates: Candidate[] = [];
-  private candidateEls = new Set<Element>();
   /** existing components that were found on the page */
   private resolved = new Map<string, Element>();
   private resolvedIds = new Map<Element, string>();
@@ -104,6 +110,10 @@ export class SelectMode {
   private rejected = new WeakMap<Element, Set<string>>();
 
   private hovered: Element | null = null;
+  /** the innermost element under the pointer, and how many levels up the pick has been moved */
+  private under: Element | null = null;
+  private up = 0;
+  private lastPath: EventTarget[] = [];
   private focusIndex = -1;
   private highlightId: string | null = null;
   private target: Target | null = null;
@@ -273,8 +283,7 @@ export class SelectMode {
     if (!this.active || !this.sync) return;
     document.dispatchEvent(new CustomEvent(FLUSH_EVENT));
 
-    this.candidates = findCandidates(this.sync.settings.filters);
-    this.candidateEls = new Set(this.candidates.map((c) => c.el));
+    this.candidates = findCandidates(ALL_KINDS);
     this.resolveComponents();
     this.computeSuggestions();
     this.reportSuggestions();
@@ -376,11 +385,6 @@ export class SelectMode {
     const boxes: Box[] = [];
     const add = (box: Box | null) => box && boxes.push(box);
 
-    for (const c of this.candidates) {
-      if (this.resolvedIds.has(c.el) || this.suggestionByEl.has(c.el) || c.el === this.hovered)
-        continue;
-      add(this.boxFor(c.el, 'candidate'));
-    }
     for (const [id, el] of this.resolved) {
       const view = this.sync?.components.find((v) => v.id === id);
       add(
@@ -438,7 +442,7 @@ export class SelectMode {
     const flash = this.flashHtml();
     const keys = suggested
       ? 'Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
-      : 'Click an outline to name it';
+      : 'Click any element to name it &middot; &uarr;/&darr;: pick a larger/smaller one';
     return (
       `<b>Marking ${escapeHtml(this.sync.page.title || 'this page')}</b><br>` +
       `${named} named &middot; ${suggested} suggested<br>` +
@@ -462,29 +466,40 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- picking
 
-  private pick(path: EventTarget[]): Pick | null {
+  /** The elements under the pointer, innermost first, without the page root and our own overlay. */
+  private chain(path: EventTarget[]): Element[] {
+    const out: Element[] = [];
     for (const node of path) {
       if (!(node instanceof Element)) continue;
-      if (this.overlay.isOwn(node)) return null;
-      const id = this.resolvedIds.get(node);
-      if (id) return { kind: 'selected', id, el: node };
-      const suggestion = this.suggestionByEl.get(node);
-      if (suggestion) return { kind: 'suggestion', suggestion, el: node };
-      if (this.candidateEls.has(node)) return { kind: 'candidate', el: node };
+      if (this.overlay.isOwn(node)) return [];
+      if (node.tagName === 'HTML' || node.tagName === 'BODY') continue;
+      out.push(node);
     }
-    if (this.sync?.settings.inspectAny) {
-      const first = path.find((n): n is Element => n instanceof Element);
-      if (first && !this.overlay.isOwn(first) && !['HTML', 'BODY'].includes(first.tagName)) {
-        return { kind: 'any', el: first };
-      }
-    }
-    return null;
+    return out;
+  }
+
+  /** Any element can be picked: the one under the pointer, or a larger one after ArrowUp. */
+  private pick(path: EventTarget[]): Pick | null {
+    const chain = this.chain(path);
+    if (!chain.length) return null;
+    const el = chain[Math.min(this.up, chain.length - 1)];
+    const id = this.resolvedIds.get(el);
+    if (id) return { kind: 'selected', id, el };
+    const suggestion = this.suggestionByEl.get(el);
+    if (suggestion) return { kind: 'suggestion', suggestion, el };
+    return { kind: 'any', el };
   }
 
   private onMove(event: MouseEvent) {
     if (!this.active || this.target) return;
     if (this.parts.active) return this.parts.move(event.composedPath());
-    const picked = this.pick(event.composedPath());
+    this.lastPath = event.composedPath();
+    const under = this.chain(this.lastPath)[0] ?? null;
+    if (under !== this.under) {
+      this.under = under;
+      this.up = 0;
+    }
+    const picked = this.pick(this.lastPath);
     const el = picked?.el ?? null;
     if (el !== this.hovered) {
       this.hovered = el;
@@ -504,11 +519,7 @@ export class SelectMode {
 
     const picked = this.pick(event.composedPath());
     if (!picked) {
-      this.flash(
-        this.sync?.settings.inspectAny
-          ? 'Nothing selectable there.'
-          : 'No outline there. Turn on "Inspect any element" in the panel to pick anything.',
-      );
+      this.flash('Nothing selectable there.');
       return;
     }
     switch (picked.kind) {
@@ -536,6 +547,16 @@ export class SelectMode {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
+      return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const size = this.chain(this.lastPath).length;
+      if (!size) return;
+      this.up = Math.max(0, Math.min(size - 1, this.up + (event.key === 'ArrowUp' ? 1 : -1)));
+      this.hovered = this.pick(this.lastPath)?.el ?? null;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.schedule();
       return;
     }
     if (!this.suggestions.length) return;
