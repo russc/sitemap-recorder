@@ -20,13 +20,13 @@ npm run build        # writes the extension to dist/
 
 ## Use
 
-1. **Select.** Press **Select** in the panel (or `Alt+Shift+H`). Outlines appear on everything that could be a component. Click one, type a name and press `Enter`.
+1. **Select.** Press **Select** in the panel (or `Alt+Shift+H`). Nothing is outlined up front: move the pointer over the page and the element under it is highlighted. Click it, type a name and press `Enter`. `↑` / `↓` pick a larger or smaller element than the one under the pointer (for example the whole card instead of its title).
    - **Component or content area.** Tick **Content area** in the naming box for a region that holds other components (a header, a sidebar, the main area). It is shown as `Content Area - Name`, can contain components, and has no parts. Untick it to make it a plain component again (its parts are dropped when it becomes a content area).
    - **Variant** (optional free text, for example "Horizontal") tells apart versions of the same component.
    - Components inside other components become children automatically. The panel's "contained in" setting fixes the nesting by hand.
-   - To mark a bigger or less obvious element, turn on **Inspect any element** in the settings and click it. Hold `Shift` while clicking to use the page normally.
+   - Hold `Shift` while clicking to use the page normally.
 2. **Label parts.** `Enter` on a component saves it and switches to parts mode (**Label parts** / **Edit parts** in the panel does the same later). Click any element inside the component, type a name (for example `Image`, `Title`, `Action`), check the type (image, icon, text, button, link, input, other) and press `Enter` or **Save**. Click a labelled part again to rename or delete it. `Esc` closes the box; `Enter` or `Esc` with nothing open leaves parts mode. Afterwards "Apply N labels to M similar components?" copies them to look-alikes.
-3. **Suggestions.** After you named a few elements, look-alikes are outlined with dashed amber boxes and a `Name?` label. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects, or accept and reject them in the panel. Nothing is saved until you accept it.
+3. **Suggestions.** After you named a few elements, look-alikes are found and outlined with dashed amber boxes and a `Name?` label. `Tab` / `Shift+Tab` walk through them, `Enter` accepts, `Backspace` rejects, or accept and reject them in the panel. Nothing is saved until you accept it.
 4. **Export.** Press **Export picture + JSON** (or `Alt+Shift+S`). The page is scrolled from top to bottom and stitched together, the marks are drawn on it, and two files are downloaded:
    - `<host-and-path>-<date>-<time>.png`
    - `<host-and-path>-<date>-<time>.json`
@@ -39,6 +39,7 @@ Marks belong to the page's address (origin, path, and any query parameters that 
 | ------------- | ----------------------------------------- |
 | `Alt+Shift+H` | start / stop selecting                    |
 | `Alt+Shift+S` | export the picture and the JSON           |
+| `↑` / `↓`     | pick a larger / smaller element           |
 | `Tab`         | next suggestion (while selecting)         |
 | `Enter`       | accept the highlighted suggestion         |
 | `Backspace`   | reject the highlighted suggestion         |
@@ -89,22 +90,11 @@ Marks belong to the page's address (origin, path, and any query parameters that 
 
 `rect` values are in page pixels (CSS pixels from the top-left of the whole page; multiply by `scale` for picture pixels). `rect` is `null` for something that was not found on the page when exporting. `n` matches the number in the picture.
 
-## What counts as a candidate
-
-Outlines are drawn for these kinds of elements (each can be switched off in _Select mode settings_):
-
-- **Components**: custom elements, Angular component hosts (`_nghost-*`), `ion-*` tags.
-- **Landmarks and widgets**: `header`, `nav`, `main`, `footer`, `aside`, `form`, `table`, `dialog`, and elements with a widget or landmark ARIA role.
-- **Repeated structures**: siblings that share one structure (cards, list rows).
-- **Controls**: buttons, inputs, links and anything with a click listener.
-
-Shadow DOM is searched too. Elements that are too small or as large as the page are skipped.
-
 ## How suggestions work
 
 Every named element is remembered as a _signature_: its tag, role, Angular host marker, normalized classes (framework noise removed), attribute names that describe variants, the shape of its children (`div[img,h3,p]|button[]`) and a coarse size class. Text, ids and positions are ignored, so "Product Card" with different data still matches.
 
-- A candidate that is similar enough to a named element is suggested with that name and variant, such as `Card (Horizontal)?`. The minimum confidence is a setting.
+- Look-alikes are searched among components, landmarks, repeated structures and controls, and are not outlined until suggested. One that is similar enough to a named element is suggested with that name and variant, such as `Card (Horizontal)?`. The minimum confidence is a setting.
 - Rejecting a suggestion remembers it: the same name is not suggested again once rejections outweigh acceptances.
 - What is learned is kept per site, on your computer. **Forget learned names** in the settings clears it for the site.
 
