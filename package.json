@@ -2,7 +2,7 @@
   "name": "page-annotator",
   "version": "0.1.0",
   "private": true,
-  "description": "Chrome extension that marks content areas, components and parts on a page and files annotated pages in an information architecture with web and mobile slots, shown on an infinite canvas and exported as HTML, JSON and pictures.",
+  "description": "Chrome extension that marks content areas, components and parts on a page and puts annotated pages on an infinite canvas as web and mobile pairs with their place in each navigation, and exports it as HTML, JSON and pictures.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

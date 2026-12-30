@@ -74,7 +74,7 @@ const pages = {
     'main-world': 'src/content/main-world.ts',
     'main-world-hooks': 'src/content/main-world-hooks.ts',
     sidepanel: 'src/sidepanel/index.ts',
-    ia: 'src/viewer/index.ts',
+    canvas: 'src/viewer/index.ts',
   },
   outdir: 'dist',
   format: 'iife',
@@ -84,8 +84,8 @@ function copyStaticFiles() {
   copyFileSync('manifest.json', 'dist/manifest.json');
   copyFileSync('src/sidepanel/sidepanel.html', 'dist/sidepanel.html');
   copyFileSync('src/sidepanel/sidepanel.css', 'dist/sidepanel.css');
-  copyFileSync('src/viewer/ia.html', 'dist/ia.html');
-  copyFileSync('src/viewer/viewer.css', 'dist/ia.css');
+  copyFileSync('src/viewer/canvas.html', 'dist/canvas.html');
+  copyFileSync('src/viewer/viewer.css', 'dist/canvas.css');
   writeIcons('dist');
 }
 

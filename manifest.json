@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Page Annotator",
   "version": "0.1.0",
-  "description": "Mark content areas, components and properties on pages, file the annotated pages in an information architecture tree, and export it as an infinite canvas plus JSON.",
+  "description": "Mark content areas, components and properties on pages, put the annotated pages on an infinite canvas as web and mobile pairs, and export it with JSON.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabs",
@@ -29,9 +29,9 @@
       "suggested_key": { "default": "Alt+Shift+H" },
       "description": "Turn select mode on or off"
     },
-    "export-ia": {
+    "export-canvas": {
       "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Export the information architecture (canvas, JSON and pictures)"
+      "description": "Export the canvas (page, JSON and pictures)"
     }
   },
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }

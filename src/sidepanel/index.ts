@@ -10,6 +10,17 @@ const refreshSoon = () => scheduleRefresh(app);
 app.addEventListener('click', (event) => void onClick(event));
 app.addEventListener('change', (event) => void onChange(event));
 app.addEventListener('input', onInput);
+// Enter in a "new navigation item" field presses its Add button
+app.addEventListener('keydown', (event) => {
+  const field = event.target as HTMLElement;
+  if (event.key !== 'Enter' || !field.dataset?.navNew) return;
+  const [platform, parent] = field.dataset.navNew.split(':');
+  app
+    .querySelector<HTMLElement>(
+      `[data-act="nav-add"][data-platform="${platform}"][data-parent="${parent}"]`,
+    )
+    ?.click();
+});
 
 // outlining elements on the page when hovering rows
 app.addEventListener('mouseover', onHover);

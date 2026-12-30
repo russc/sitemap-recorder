@@ -12,8 +12,18 @@ import { moveExample } from '../shared/learning';
 import { PanelMsg, PanelReply, PanelState, Settings } from '../shared/messages';
 import { originOf, pageKeyOf } from '../shared/page-key';
 import { nameKey } from '../shared/types';
-import { summarize } from '../shared/ia';
-import { addPageToIa, changeNode, clearIa, exportIa, getIa, openCanvas, setIaTitle } from './ia';
+import { summarize } from '../shared/canvas';
+import {
+  addPageToCanvas,
+  changeCard,
+  clearCanvas,
+  editNavigation,
+  exportCanvas,
+  getCanvas,
+  moveCardTo,
+  openCanvas,
+  setCanvasTitle,
+} from './canvas';
 import { updateLearned } from './learned';
 import { applyForceOpen } from './main-world';
 import { afterMutation, broadcast, pushSync, pushSyncAll, sendToTab } from './messaging';
@@ -50,7 +60,7 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     doc: null,
     suggestions: [],
     exporting: runtime.exporting,
-    ia: summarize(await getIa()),
+    canvas: summarize(await getCanvas()),
   };
   if (!tab?.id || !tab.url || !origin || !/^https?:/.test(tab.url)) return base;
 
@@ -214,42 +224,50 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       await sendToTab(msg.tabId, { type: 'rescan' });
       return { ok: true };
 
-    case 'panel:iaAdd': {
+    case 'panel:canvasAdd': {
       const tab = await activeTab(msg.tabId);
       if (!tab?.id || !tab.url || !/^https?:/.test(tab.url))
         return fail('Open an http(s) page first.');
       if (runtime.exporting) return fail('Another capture is already running.');
       try {
-        const reply = await addPageToIa(tab, msg);
-        return reply.ok ? { ...(await ok(tab.id)), nodeId: reply.nodeId } : reply;
+        const reply = await addPageToCanvas(tab, msg);
+        return reply.ok ? { ...(await ok(tab.id)), cardId: reply.cardId } : reply;
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }
     }
 
-    case 'panel:iaNode': {
-      const reply = await changeNode(msg);
+    case 'panel:canvasCard': {
+      const reply = await changeCard(msg);
       return reply.ok ? ok() : reply;
     }
 
-    case 'panel:iaTitle':
-      await setIaTitle(msg.title);
+    case 'panel:canvasMove':
+      return moveCardTo(msg.id, msg.x, msg.y);
+
+    case 'panel:nav': {
+      const reply = await editNavigation(msg);
+      return reply.ok ? ok() : reply;
+    }
+
+    case 'panel:canvasTitle':
+      await setCanvasTitle(msg.title);
       return ok();
 
-    case 'panel:iaClear':
-      await clearIa();
+    case 'panel:canvasClear':
+      await clearCanvas();
       return ok();
 
-    case 'panel:iaExport': {
+    case 'panel:canvasExport': {
       if (runtime.exporting) return fail('Another capture is already running.');
       try {
-        return { ...(await ok()), export: await exportIa(msg.returnData) };
+        return { ...(await ok()), export: await exportCanvas(msg.returnData) };
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }
     }
 
-    case 'panel:iaOpen':
+    case 'panel:canvasOpen':
       await openCanvas();
       return { ok: true };
   }

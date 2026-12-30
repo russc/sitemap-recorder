@@ -2,9 +2,9 @@
 import { KINDS } from '../shared/kinds';
 import { kindIconSvg } from '../shared/kinds';
 import type { NodeJson } from '../shared/export';
-import { SLOT_LABEL, Slot } from '../shared/ia';
+import { PLATFORM_LABEL, Platform } from '../shared/canvas';
 import { componentTitle } from '../shared/types';
-import type { ViewerNode, ViewerVersion } from './data';
+import type { ViewerCard, ViewerVersion } from './data';
 import { el, hostOf, svgIcon } from './dom';
 
 const countMarks = (marks: NodeJson[]): number =>
@@ -30,7 +30,12 @@ function markList(marks: NodeJson[]): HTMLElement {
   return list;
 }
 
-export function openLightbox(node: ViewerNode, slot: Slot, version: ViewerVersion) {
+export function openLightbox(
+  card: ViewerCard,
+  platform: Platform,
+  version: ViewerVersion,
+  place?: string,
+) {
   const previouslyFocused = document.activeElement as HTMLElement | null;
 
   const close = () => {
@@ -50,7 +55,7 @@ export function openLightbox(node: ViewerNode, slot: Slot, version: ViewerVersio
 
   const picture = el('img', {
     src: version.image,
-    alt: `${node.title} (${SLOT_LABEL[slot]})`,
+    alt: `${card.title} (${PLATFORM_LABEL[platform]})`,
     // the page's own CSS width, so the marks are as legible as on the page
     style: `width: ${version.width}px`,
   });
@@ -64,14 +69,21 @@ export function openLightbox(node: ViewerNode, slot: Slot, version: ViewerVersio
 
   const box = el(
     'div',
-    { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': node.title },
+    { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': card.title },
     el('div', { class: 'lb-scroll' }, picture),
     el(
       'aside',
       { class: 'lb-side' },
       closeButton,
-      el('h2', {}, node.title),
-      el('p', { class: 'meta' }, `${SLOT_LABEL[slot]} · `, link),
+      el('h2', {}, card.title),
+      el('p', { class: 'meta' }, `${PLATFORM_LABEL[platform]} · `, link),
+      place
+        ? el(
+            'p',
+            { class: 'place' },
+            `In the ${PLATFORM_LABEL[platform].toLowerCase()} navigation: ${place}`,
+          )
+        : null,
       el('p', { class: 'meta' }, version.title || version.url),
       el('p', { class: 'meta' }, `Captured ${new Date(version.capturedAt).toLocaleString()}`),
       el('h3', {}, `Marks (${total})`),

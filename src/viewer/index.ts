@@ -1,134 +1,137 @@
-/** The IA canvas: one card per node, with a web and a mobile slot, on an infinite canvas. */
+/** The canvas: a whiteboard of cards, each a web page and a mobile page, placed freely. */
+import {
+  GEOMETRY as G,
+  PLATFORMS,
+  PLATFORM_LABEL,
+  Platform,
+  boundsOf,
+  cardSize,
+  navLabel,
+  slotHeight,
+  slotWidth,
+} from '../shared/canvas';
 import { MAP_CHANGED } from '../shared/messages';
-import { SLOTS, SLOT_LABEL, Slot, layoutTree } from '../shared/ia';
 import { Canvas } from './canvas';
-import { ViewerData, ViewerNode, asIa, embeddedData, storedData } from './data';
+import { ViewerCard, ViewerData, embeddedData, storedData } from './data';
 import { el, hostOf } from './dom';
 import { openLightbox } from './lightbox';
 
-// card geometry in CSS pixels, before zoom
-const WEB_W = 380;
-const MOBILE_W = 190;
-const PAD = 14;
-const SLOT_GAP = 12;
-const HEAD_H = 34;
-const LABEL_H = 22;
-const EMPTY_H = 180;
-/** tall pages are cropped on the card (the full picture opens on click) */
-const MAX_SHOT_H = 1600;
-const COL_GAP = 90;
-const ROW_GAP = 28;
-
-const slotWidth = (slot: Slot) => (slot === 'web' ? WEB_W : MOBILE_W);
-
-function shotHeight(node: ViewerNode, slot: Slot): number {
-  const version = node[slot];
-  if (!version || !version.width) return EMPTY_H;
-  return Math.min(MAX_SHOT_H, Math.round((slotWidth(slot) * version.height) / version.width));
+interface Context {
+  data: ViewerData;
+  canvas: Canvas;
+  /** cards can be moved (in the extension; an exported file is for looking) */
+  editable: boolean;
 }
 
-function cardSize(node: ViewerNode) {
-  const content = Math.max(shotHeight(node, 'web'), shotHeight(node, 'mobile'));
-  return {
-    w: PAD * 2 + WEB_W + SLOT_GAP + MOBILE_W,
-    h: PAD + HEAD_H + LABEL_H + content + PAD,
-  };
-}
+/** Keeps the dragged card above the others. */
+let top = 1;
 
-function slotView(node: ViewerNode, slot: Slot, canvas: Canvas): HTMLElement {
-  const version = node[slot];
+function slotView(ctx: Context, card: ViewerCard, platform: Platform): HTMLElement {
+  const version = card[platform];
+  const place = version && navLabel(ctx.data.nav, platform, version.place);
   const label = el(
     'div',
-    { class: 'slot-label' },
-    el('strong', {}, SLOT_LABEL[slot]),
-    version ? el('span', {}, hostOf(version.url)) : null,
+    { class: 'slot-label', title: version?.url ?? '' },
+    el('strong', {}, PLATFORM_LABEL[platform]),
+    version ? el('span', { class: place ? 'place' : '' }, place ?? hostOf(version.url)) : null,
   );
-  const height = shotHeight(node, slot);
   let body: HTMLElement;
   if (version && version.image) {
     body = el('button', {
       class: 'shot',
       type: 'button',
-      'aria-label': `Open the ${SLOT_LABEL[slot]} version of ${node.title}`,
-      style: `height: ${height}px`,
+      'aria-label': `Open the ${PLATFORM_LABEL[platform].toLowerCase()} page of ${card.title}`,
+      style: `height: ${slotHeight(card, platform)}px`,
     });
     body.append(el('img', { src: version.image, alt: '', draggable: 'false' }));
     body.addEventListener('click', () => {
-      if (canvas.dragged) return;
-      openLightbox(node, slot, version);
+      if (ctx.canvas.dragged) return;
+      openLightbox(card, platform, version, place);
     });
   } else {
     body = el(
       'div',
-      { class: 'empty', style: `height: ${EMPTY_H}px` },
-      version ? 'Picture missing' : `No ${SLOT_LABEL[slot].toLowerCase()} version`,
+      { class: 'empty', style: `height: ${G.emptyHeight}px` },
+      version ? 'Picture missing' : `No ${PLATFORM_LABEL[platform].toLowerCase()} page`,
     );
   }
   return el(
     'div',
-    { class: `slot ${slot}${version ? '' : ' is-empty'}`, style: `width: ${slotWidth(slot)}px` },
+    {
+      class: `slot ${platform}${version ? '' : ' is-empty'}`,
+      style: `width: ${slotWidth(platform)}px`,
+    },
     label,
     body,
   );
 }
 
-function render(data: ViewerData, canvas: Canvas, world: HTMLElement) {
-  world.replaceChildren();
-  const ia = asIa(data);
-  const byId = new Map(data.nodes.map((n) => [n.id, n]));
-  const layout = layoutTree(ia, {
-    sizeOf: (n) => cardSize(byId.get(n.id)!),
-    colGap: COL_GAP,
-    rowGap: ROW_GAP,
+/** Lets a card be dragged by any part of it that is not a picture's click. */
+function makeDraggable(ctx: Context, view: HTMLElement, card: ViewerCard) {
+  view.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    // the card handles the press, so the canvas behind it does not start to pan
+    event.stopPropagation();
+    const start = { x: event.clientX, y: event.clientY, cardX: card.x, cardY: card.y };
+    let moved = false;
+
+    const move = (e: PointerEvent) => {
+      const dx = (e.clientX - start.x) / ctx.canvas.view.k;
+      const dy = (e.clientY - start.y) / ctx.canvas.view.k;
+      if (!moved && Math.hypot(dx, dy) * ctx.canvas.view.k < 4) return;
+      if (!moved) {
+        moved = true;
+        view.classList.add('lifted');
+        view.style.zIndex = String(++top);
+      }
+      card.x = Math.round(start.cardX + dx);
+      card.y = Math.round(start.cardY + dy);
+      view.style.left = `${card.x}px`;
+      view.style.top = `${card.y}px`;
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      view.classList.remove('lifted');
+      if (!moved) return;
+      // the click that follows a drop must not open a picture
+      ctx.canvas.dragged = true;
+      setTimeout(() => (ctx.canvas.dragged = false), 0);
+      void chrome.runtime.sendMessage({
+        type: 'panel:canvasMove',
+        id: card.id,
+        x: card.x,
+        y: card.y,
+      });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   });
+}
 
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('class', 'edges');
-  svg.setAttribute('width', String(layout.width));
-  svg.setAttribute('height', String(layout.height));
-  for (const edge of layout.edges) {
-    const from = layout.positions.get(edge.from)!;
-    const to = layout.positions.get(edge.to)!;
-    const x1 = from.x + from.w;
-    const y1 = from.y + PAD + HEAD_H / 2;
-    const x2 = to.x;
-    const y2 = to.y + PAD + HEAD_H / 2;
-    const mid = (x1 + x2) / 2;
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`);
-    svg.append(path);
-  }
-  world.append(svg);
-
-  for (const node of data.nodes) {
-    const rect = layout.positions.get(node.id);
-    if (!rect) continue;
-    const count = SLOTS.filter((s) => node[s]).length;
-    world.append(
+function render(ctx: Context, world: HTMLElement) {
+  world.replaceChildren();
+  for (const card of ctx.data.cards) {
+    const { w, h } = cardSize(card);
+    const view = el(
+      'section',
+      {
+        class: `card${ctx.editable ? ' movable' : ''}`,
+        'data-card': card.id,
+        style: `left: ${card.x}px; top: ${card.y}px; width: ${w}px; height: ${h}px`,
+      },
       el(
-        'section',
-        {
-          class: 'card',
-          'data-node': node.id,
-          style: `left: ${rect.x}px; top: ${rect.y}px; width: ${rect.w}px; height: ${rect.h}px`,
-        },
-        el(
-          'header',
-          { style: `height: ${HEAD_H}px` },
-          el('h2', { title: node.title }, node.title),
-          el('span', { class: 'count' }, `${count} of 2`),
-        ),
-        el(
-          'div',
-          { class: 'slots' },
-          slotView(node, 'web', canvas),
-          slotView(node, 'mobile', canvas),
-        ),
+        'header',
+        { style: `height: ${G.headHeight}px` },
+        el('h2', { title: card.title }, card.title),
       ),
+      el('div', { class: 'slots' }, ...PLATFORMS.map((p) => slotView(ctx, card, p))),
     );
+    if (ctx.editable) makeDraggable(ctx, view, card);
+    world.append(view);
   }
-  return layout;
 }
 
 async function main() {
@@ -143,7 +146,8 @@ async function main() {
   const canvas = new Canvas(stage, world);
   canvas.onChange = (v) => (zoomLabel.textContent = `${Math.round(v.k * 100)}%`);
 
-  let size = { width: 0, height: 0 };
+  let data: ViewerData = { title: '', nav: { web: [], mobile: [] }, cards: [] };
+  const fit = () => canvas.fit(boundsOf(data.cards));
   const button = (label: string, text: string, action: () => void) => {
     const b = el('button', { type: 'button', 'aria-label': label, title: label }, text);
     b.addEventListener('click', action);
@@ -159,19 +163,15 @@ async function main() {
       button('Zoom out', '−', () => canvas.zoomCentre(1 / 1.25)),
       zoomLabel,
       button('Zoom in', '+', () => canvas.zoomCentre(1.25)),
-      button('Fit everything', 'Fit', () => canvas.fit(size.width, size.height)),
+      button('Fit everything', 'Fit', fit),
       button('Actual size', '100%', () => canvas.reset()),
     ),
   );
-  const hint = el(
-    'p',
-    { class: 'hint' },
-    'Drag to pan · scroll to move · Ctrl/⌘ + scroll or pinch to zoom · click a picture to open it',
-  );
+  const hint = el('p', { class: 'hint' }, '');
   const empty = el(
     'p',
     { class: 'nothing' },
-    'Nothing here yet. In the Page Annotator panel, mark a page and use “Add this page to the IA”.',
+    'Nothing here yet. In the Page Annotator panel, mark a page and use “Add to canvas”.',
   );
   app.append(stage, toolbar, hint);
 
@@ -181,29 +181,34 @@ async function main() {
     if (event.key === '+' || event.key === '=') canvas.zoomCentre(1.25);
     else if (event.key === '-') canvas.zoomCentre(1 / 1.25);
     else if (event.key === '0') canvas.reset();
-    else if (event.key.toLowerCase() === 'f') canvas.fit(size.width, size.height);
+    else if (event.key.toLowerCase() === 'f') fit();
   });
 
+  const editable = !embedded;
+  hint.textContent =
+    (editable ? 'Drag a card to move it · ' : '') +
+    'drag the background to pan · scroll to move · Ctrl/⌘ + scroll or pinch to zoom · click a picture to open it';
+
   let first = true;
-  const show = (data: ViewerData) => {
+  const show = (next: ViewerData) => {
+    data = next;
     document.title = `${data.title} - Page Annotator`;
     title.textContent = data.title;
     meta.textContent =
-      `${data.nodes.length} ${data.nodes.length === 1 ? 'node' : 'nodes'}` +
+      `${data.cards.length} ${data.cards.length === 1 ? 'card' : 'cards'}` +
       (data.exportedAt ? ` · exported ${new Date(data.exportedAt).toLocaleString()}` : '');
-    const layout = render(data, canvas, world);
-    size = { width: layout.width, height: layout.height };
+    render({ data, canvas, editable }, world);
     empty.remove();
-    if (!data.nodes.length) stage.append(empty);
+    if (!data.cards.length) stage.append(empty);
     if (first) {
       first = false;
-      canvas.fit(size.width, size.height);
+      fit();
     }
   };
 
   if (embedded) return show(embedded);
 
-  // the extension's own page: follow the IA as it changes
+  // the extension's own page: follow the canvas as it changes
   show(await storedData());
   let timer: number | undefined;
   chrome.runtime?.onMessage.addListener((message) => {

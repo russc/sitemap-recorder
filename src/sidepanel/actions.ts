@@ -1,8 +1,9 @@
 /** Click, change and hover handlers for the side panel (event delegation on #app). */
-import { SLOT_LABEL, Slot } from '../shared/ia';
+import { PLATFORM_LABEL, Platform } from '../shared/canvas';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
 import { PanelTab, call, refresh, store, toast } from './store';
+import { parsePlace } from './views/canvas';
 
 // ---------------------------------------------------------------- clicks
 
@@ -57,41 +58,71 @@ export async function onClick(event: MouseEvent) {
       }
       break;
 
-    case 'ia-add':
+    case 'canvas-add':
       await addPage(tab.id, doc.title);
       break;
 
-    case 'ia-clear-slot': {
-      const slot = button.dataset.slot as Slot;
-      if (confirm(`Remove the ${SLOT_LABEL[slot].toLowerCase()} version from this node?`)) {
-        await call({ type: 'panel:iaNode', id, change: { clearSlot: slot } });
+    case 'canvas-clear-platform': {
+      const platform = button.dataset.platform as Platform;
+      if (confirm(`Remove the ${PLATFORM_LABEL[platform].toLowerCase()} page from this card?`)) {
+        await call({ type: 'panel:canvasCard', id, change: { clearPlatform: platform } });
       }
       break;
     }
 
-    case 'ia-delete':
-      if (confirm('Remove this node and its pictures? Nodes inside it move up a level.')) {
-        await call({ type: 'panel:iaNode', id, change: { remove: true } });
+    case 'canvas-delete':
+      if (confirm('Remove this card and its pictures?')) {
+        await call({ type: 'panel:canvasCard', id, change: { remove: true } });
       }
       break;
 
-    case 'ia-export': {
+    case 'canvas-export': {
       store.state.exporting = true;
       void refresh();
-      const reply = await call({ type: 'panel:iaExport' });
+      const reply = await call({ type: 'panel:canvasExport' });
       if (reply.export) {
-        toast(`Saved ${reply.export.nodes} nodes to Downloads/${reply.export.folder}.`);
+        toast(`Saved ${reply.export.cards} cards to Downloads/${reply.export.folder}.`);
       }
       break;
     }
 
-    case 'ia-open':
-      await call({ type: 'panel:iaOpen' });
+    case 'canvas-open':
+      await call({ type: 'panel:canvasOpen' });
       break;
 
-    case 'ia-clear':
-      if (confirm('Remove every node and picture from the IA?')) {
-        await call({ type: 'panel:iaClear' });
+    case 'canvas-clear':
+      if (confirm('Remove every card and picture from the canvas? The navigation tabs stay.')) {
+        await call({ type: 'panel:canvasClear' });
+      }
+      break;
+
+    case 'nav-add': {
+      const platform = button.dataset.platform as Platform;
+      const parentId = button.dataset.parent || undefined;
+      const field = document.querySelector<HTMLInputElement>(
+        `[data-nav-new="${platform}:${button.dataset.parent ?? ''}"]`,
+      );
+      if (field?.value.trim()) {
+        await call({ type: 'panel:nav', platform, op: { add: { title: field.value, parentId } } });
+      }
+      break;
+    }
+
+    case 'nav-move':
+      await call({
+        type: 'panel:nav',
+        platform: button.dataset.platform as Platform,
+        op: { move: { id, by: button.dataset.by === '-1' ? -1 : 1 } },
+      });
+      break;
+
+    case 'nav-remove':
+      if (confirm('Remove this navigation item? Pages that sit in it lose that place.')) {
+        await call({
+          type: 'panel:nav',
+          platform: button.dataset.platform as Platform,
+          op: { remove: { id } },
+        });
       }
       break;
 
@@ -117,7 +148,7 @@ export async function onChange(event: Event) {
 
   let message: PanelMsg | null = null;
 
-  if (data.iaForm) {
+  if (data.addForm) {
     readForm(input);
   } else if (data.setting) {
     message = { type: 'panel:setSettings', settings: { [data.setting]: checked } };
@@ -137,14 +168,28 @@ export async function onChange(event: Event) {
 function messageForField(key: string, input: HTMLInputElement): PanelMsg | null {
   const data = input.dataset;
 
-  if (data.iaName) {
-    return { type: 'panel:iaNode', id: data.iaName, change: { title: input.value } };
+  if (data.cardName) {
+    return { type: 'panel:canvasCard', id: data.cardName, change: { title: input.value } };
   }
-  if (data.iaParent !== undefined) {
-    return { type: 'panel:iaNode', id: data.iaParent, change: { parentId: input.value || null } };
+  if (data.cardPlace) {
+    const [id, platform] = data.cardPlace.split(':');
+    const place = parsePlace(input.value) ?? null;
+    return {
+      type: 'panel:canvasCard',
+      id,
+      change: { place: { platform: platform as Platform, place } },
+    };
   }
-  if (data.iaTitle !== undefined) {
-    return { type: 'panel:iaTitle', title: input.value };
+  if (data.canvasTitle !== undefined) {
+    return { type: 'panel:canvasTitle', title: input.value };
+  }
+  if (data.navName) {
+    const [platform, id] = data.navName.split(':');
+    return {
+      type: 'panel:nav',
+      platform: platform as Platform,
+      op: { rename: { id, title: input.value } },
+    };
   }
   if (data.compName) {
     return { type: 'panel:renameComponent', key, id: data.compName, name: input.value };
@@ -158,14 +203,16 @@ function messageForField(key: string, input: HTMLInputElement): PanelMsg | null 
   return null;
 }
 
-// ---------------------------------------------------------------- the IA form
+// ---------------------------------------------------------------- the "Add to canvas" form
 
-/** Keeps what was typed or chosen in the "Add this page" form. */
+/** Keeps what was typed or chosen in the form. */
 function readForm(input: HTMLInputElement) {
-  const form = store.iaForm;
-  switch (input.dataset.iaForm) {
-    case 'slot':
-      form.slot = input.value as Slot;
+  const form = store.addForm;
+  switch (input.dataset.addForm) {
+    case 'platform':
+      form.platform = input.value as Platform;
+      // the other platform has other tabs
+      form.place = '';
       break;
     case 'target':
       form.target = input.value;
@@ -173,8 +220,8 @@ function readForm(input: HTMLInputElement) {
     case 'title':
       form.title = input.value;
       break;
-    case 'parent':
-      form.parent = input.value;
+    case 'place':
+      form.place = input.value;
       break;
   }
 }
@@ -182,21 +229,19 @@ function readForm(input: HTMLInputElement) {
 /** Typing in the form is remembered as it happens (the panel is not redrawn while typing). */
 export function onInput(event: Event) {
   const input = event.target as HTMLInputElement;
-  if (input.dataset.iaForm) readForm(input);
+  if (input.dataset.addForm) readForm(input);
 }
 
 async function addPage(tabId: number, pageTitle: string) {
-  const form = store.iaForm;
-  const ia = store.state!.ia;
-  const target = ia.nodes.find((n) => n.id === form.target);
+  const form = store.addForm;
+  const target = store.state!.canvas.cards.find((c) => c.id === form.target);
   const title = form.title.trim() || store.state?.tab?.title || pageTitle;
   const base = {
-    type: 'panel:iaAdd' as const,
+    type: 'panel:canvasAdd' as const,
     tabId,
-    slot: form.slot,
-    ...(target
-      ? { nodeId: target.id }
-      : { newNode: { title, parentId: form.parent || undefined } }),
+    platform: form.platform,
+    place: parsePlace(form.place),
+    ...(target ? { cardId: target.id } : { newCard: { title } }),
   };
 
   store.state!.exporting = true;
@@ -206,11 +251,10 @@ async function addPage(tabId: number, pageTitle: string) {
     reply = await call({ ...base, replace: true });
   }
   if (reply.ok) {
-    // the next page usually becomes a new node, or the other slot of this one
-    // stay on the node, so that the other slot is one choice away
-    if (reply.nodeId) form.target = reply.nodeId;
+    // stay on the card, so that the other platform's page is one choice away
+    if (reply.cardId) form.target = reply.cardId;
     form.title = '';
-    toast(`Added to the IA (${SLOT_LABEL[form.slot]}).`);
+    toast(`Added to the canvas (${PLATFORM_LABEL[form.platform]}).`);
   }
 }
 

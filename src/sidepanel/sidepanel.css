@@ -425,3 +425,56 @@ button:disabled {
   border-color: var(--accent);
   color: var(--fg);
 }
+
+/* ---- navigation settings and card rows ---- */
+
+h3 {
+  margin-top: 14px;
+}
+
+.nav-item {
+  margin: 6px 0;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.nav-row {
+  display: flex;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.nav-row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-row.sub {
+  margin-left: 16px;
+}
+
+.nav-add {
+  display: flex;
+  gap: 3px;
+  margin: 4px 0 0 16px;
+}
+
+.nav-add input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.panel-box > .nav-add {
+  margin-left: 0;
+}
+
+.platform-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.chip-x {
+  padding: 0 2px;
+}

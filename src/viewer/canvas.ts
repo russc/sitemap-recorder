@@ -1,5 +1,7 @@
 /** An infinite canvas: a world that is panned and zoomed with a CSS transform. */
 
+import type { Rect } from '../shared/types';
+
 export interface View {
   x: number;
   y: number;
@@ -54,12 +56,12 @@ export class Canvas {
     this.zoomAt(r.width / 2, r.height / 2, 1 / this.view.k);
   }
 
-  /** Shows the whole world, with a margin; never zooms in past 100%. */
-  fit(width: number, height: number) {
+  /** Shows the given area (the whole world), with a margin; never zooms in past 100%. */
+  fit(bounds: Rect | null) {
     const r = this.stage.getBoundingClientRect();
     const margin = 48;
     const top = 64; // room for the toolbar
-    if (!width || !height) {
+    if (!bounds) {
       this.view.x = 40;
       this.view.y = top + margin;
       this.view.k = 1;
@@ -69,12 +71,12 @@ export class Canvas {
       1,
       Math.max(
         MIN_ZOOM,
-        Math.min((r.width - margin * 2) / width, (r.height - top - margin * 2) / height),
+        Math.min((r.width - margin * 2) / bounds.w, (r.height - top - margin * 2) / bounds.h),
       ),
     );
     this.view.k = k;
-    this.view.x = (r.width - width * k) / 2;
-    this.view.y = top + Math.max(margin, (r.height - top - height * k) / 2);
+    this.view.x = (r.width - bounds.w * k) / 2 - bounds.x * k;
+    this.view.y = top + Math.max(margin, (r.height - top - bounds.h * k) / 2) - bounds.y * k;
     this.apply();
   }
 

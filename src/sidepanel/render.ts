@@ -3,7 +3,7 @@ import { esc } from './html';
 import { PanelTab, setRenderHook, store } from './store';
 import { ViewContext, createContext } from './views/context';
 import { headerView } from './views/header';
-import { iaAddView, iaTreeView } from './views/ia';
+import { canvasAddView, canvasCardsView } from './views/canvas';
 import { pageView } from './views/page';
 import { settingsView } from './views/settings';
 
@@ -21,8 +21,8 @@ const NOT_ANNOTATABLE = `
 
 const TABS: { id: PanelTab; label: (ctx: ViewContext) => string }[] = [
   { id: 'marks', label: (ctx) => `Marks (${Object.keys(ctx.doc.components).length})` },
-  { id: 'add', label: () => 'Add to IA' },
-  { id: 'ia', label: (ctx) => `IA (${ctx.state.ia.nodes.length})` },
+  { id: 'add', label: () => 'Add to canvas' },
+  { id: 'canvas', label: (ctx) => `Canvas (${ctx.state.canvas.cards.length})` },
   { id: 'settings', label: () => 'Settings' },
 ];
 
@@ -38,9 +38,9 @@ function tabBar(ctx: ViewContext): string {
 function tabPage(ctx: ViewContext): string {
   switch (store.tab) {
     case 'add':
-      return iaAddView(ctx);
-    case 'ia':
-      return iaTreeView(ctx);
+      return canvasAddView(ctx);
+    case 'canvas':
+      return canvasCardsView(ctx);
     case 'settings':
       return settingsView(ctx);
     default:

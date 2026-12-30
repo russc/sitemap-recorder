@@ -2,7 +2,7 @@
  * Everything that travels between the three parts of the extension:
  * content script <-> service worker <-> side panel.
  */
-import type { IaSummary, Slot } from './ia';
+import type { CanvasSummary, NavOp, NavPlace, Platform } from './canvas';
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
 import type {
@@ -147,10 +147,10 @@ export interface PanelState {
   /** what is marked on the tab's page (null when there is no page to annotate) */
   doc: PageDoc | null;
   suggestions: SuggestionItem[];
-  /** a page is being captured or the IA is being exported */
+  /** a page is being captured or the canvas is being exported */
   exporting: boolean;
   /** the information architecture (no marks, no pictures) */
-  ia: IaSummary;
+  canvas: CanvasSummary;
 }
 
 export type PanelMsg =
@@ -167,35 +167,44 @@ export type PanelMsg =
   | { type: 'panel:highlight'; tabId: number; id: string | null }
   | { type: 'panel:clear'; key: string }
   | { type: 'panel:rescan'; tabId: number }
-  /** capture the page with its marks and file it in a node's web or mobile slot */
+  /** capture the page with its marks and file it on a card's web or mobile side */
   | {
-      type: 'panel:iaAdd';
+      type: 'panel:canvasAdd';
       tabId?: number;
-      slot: Slot;
-      /** an existing node, or the details of a new one */
-      nodeId?: string;
-      newNode?: { title: string; parentId?: string };
-      /** replace a version that is already in the slot (the panel asks first) */
+      platform: Platform;
+      /** an existing card, or the name of a new one */
+      cardId?: string;
+      newCard?: { title: string };
+      /** its place in the platform's navigation (left out: keep the one it has) */
+      place?: NavPlace;
+      /** replace a page that is already there (the panel asks first) */
       replace?: boolean;
     }
   | {
-      type: 'panel:iaNode';
+      type: 'panel:canvasCard';
       id: string;
       change:
-        { title: string } | { parentId: string | null } | { clearSlot: Slot } | { remove: true };
+        | { title: string }
+        | { place: { platform: Platform; place: NavPlace | null } }
+        | { clearPlatform: Platform }
+        | { remove: true };
     }
-  | { type: 'panel:iaTitle'; title: string }
-  | { type: 'panel:iaClear' }
-  /** save the IA as a canvas page, a JSON file and the pictures */
-  | { type: 'panel:iaExport'; returnData?: boolean }
+  /** a card was dragged on the canvas */
+  | { type: 'panel:canvasMove'; id: string; x: number; y: number }
+  /** edit the tabs of the web or the mobile navigation */
+  | { type: 'panel:nav'; platform: Platform; op: NavOp }
+  | { type: 'panel:canvasTitle'; title: string }
+  | { type: 'panel:canvasClear' }
+  /** save the canvas as a page, a JSON file and the pictures */
+  | { type: 'panel:canvasExport'; returnData?: boolean }
   /** open the canvas in a tab */
-  | { type: 'panel:iaOpen' };
+  | { type: 'panel:canvasOpen' };
 
-export interface IaExportResult {
+export interface CanvasExportResult {
   /** folder in Downloads that holds the files */
   folder: string;
   files: string[];
-  nodes: number;
+  cards: number;
   /** only when asked for (tests): the files' contents */
   data?: { html: string; json: string; images: Record<string, string> };
 }
@@ -206,9 +215,9 @@ export interface PanelReply {
   state?: PanelState;
   /** the request needs a yes from the user first: ask, then repeat it with the flag set */
   confirm?: string;
-  /** the node a page was filed in */
-  nodeId?: string;
-  export?: IaExportResult;
+  /** the card a page was filed on */
+  cardId?: string;
+  export?: CanvasExportResult;
 }
 
 export const MAP_CHANGED = 'event:mapChanged';

@@ -1,12 +1,12 @@
-import type { Ia } from './ia';
+import { Canvas, normalizeCanvas } from './canvas';
 import type { PageDoc } from './types';
 
 const DB_NAME = 'sitemap-recorder';
 /** the marks of each page, by page key */
 const DOCS = 'docs';
-/** the information architecture (one record, key "main") */
-const IA = 'ia';
-/** the annotated picture of each version in the IA, by `nodeId|slot` */
+/** the canvas (one record, key "main"); the store keeps the name it had as the "IA" */
+const CANVAS = 'ia';
+/** the annotated picture of each page on the canvas, by `cardId|platform` */
 const SHOTS = 'shots';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -18,7 +18,7 @@ function open(): Promise<IDBDatabase> {
         const db = req.result;
         // earlier versions kept a site map and thumbnails here
         if (db.objectStoreNames.contains('maps')) db.deleteObjectStore('maps');
-        for (const store of [DOCS, IA, SHOTS]) {
+        for (const store of [DOCS, CANVAS, SHOTS]) {
           if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
         }
       };
@@ -53,11 +53,16 @@ export const getDocRecord = (key: string) =>
 export const putDocRecord = (doc: PageDoc) => tx(DOCS, 'readwrite', (s) => s.put(doc, doc.key));
 export const deleteDocRecord = (key: string) => tx(DOCS, 'readwrite', (s) => s.delete(key));
 
-// ---------------------------------------------------------------- the IA
+// ---------------------------------------------------------------- the canvas
 
-export const getIaRecord = () => tx<Ia | undefined>(IA, 'readonly', (s) => s.get('main'));
-export const putIaRecord = (ia: Ia) => tx(IA, 'readwrite', (s) => s.put(ia, 'main'));
-export const clearIaRecord = () => tx(IA, 'readwrite', (s) => s.clear());
+/** The stored canvas, brought up to date (records of the first, tree-shaped version included). */
+export async function getCanvasRecord(): Promise<Canvas | undefined> {
+  const raw = await tx<unknown>(CANVAS, 'readonly', (s) => s.get('main'));
+  return raw ? normalizeCanvas(raw) : undefined;
+}
+export const putCanvasRecord = (canvas: Canvas) =>
+  tx(CANVAS, 'readwrite', (s) => s.put(canvas, 'main'));
+export const clearCanvasRecord = () => tx(CANVAS, 'readwrite', (s) => s.clear());
 
 export const getShot = (key: string) => tx<Blob | undefined>(SHOTS, 'readonly', (s) => s.get(key));
 export const putShot = (key: string, blob: Blob) => tx(SHOTS, 'readwrite', (s) => s.put(blob, key));

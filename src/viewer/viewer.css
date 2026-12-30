@@ -51,18 +51,6 @@ body {
   transform-origin: 0 0;
   will-change: transform;
 }
-.edges {
-  position: absolute;
-  left: 0;
-  top: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-.edges path {
-  fill: none;
-  stroke: #98a2b3;
-  stroke-width: 2;
-}
 .card {
   position: absolute;
   background: var(--card);
@@ -71,6 +59,14 @@ body {
   padding: 14px;
   box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
   cursor: default;
+}
+.card.movable {
+  cursor: grab;
+  touch-action: none;
+}
+.card.lifted {
+  cursor: grabbing;
+  box-shadow: 0 12px 28px rgba(16, 24, 40, 0.22);
 }
 .card header {
   display: flex;
@@ -114,6 +110,11 @@ body {
 .slot-label span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.slot-label span.place,
+.lb-side .place {
+  color: var(--accent);
+  font-weight: 600;
 }
 .shot {
   display: block;

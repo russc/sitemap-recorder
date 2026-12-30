@@ -4,7 +4,7 @@ import { handleContent } from './content-handler';
 import { ensureComponentHooks } from './main-world';
 import { pushSync } from './messaging';
 import { activeTab, handlePanel } from './panel-handler';
-import { exportIa } from './ia';
+import { exportCanvas } from './canvas';
 import { persistTabs, ready, runtime, tabStates } from './state';
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -30,8 +30,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.commands.onCommand.addListener((command) => {
   void (async () => {
     await ready;
-    if (command === 'export-ia') {
-      if (!runtime.exporting) await exportIa().catch((e) => console.warn('IA export failed', e));
+    if (command === 'export-canvas') {
+      if (!runtime.exporting) {
+        await exportCanvas().catch((e) => console.warn('canvas export failed', e));
+      }
       return;
     }
     const tab = await activeTab();
