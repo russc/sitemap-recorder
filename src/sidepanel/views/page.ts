@@ -102,10 +102,12 @@ function marksView(ctx: ViewContext): string {
     : 'Press "Select", then click elements on the page to mark them.';
 
   return `
-    <details data-section="marks" ${isOpen('marks')} open>
-      <summary>Marked on this page (${count})</summary>
+    <div class="tabpage">
       ${count ? `<div class="list">${rows}</div>` : `<div class="hint">${hint}</div>`}
-    </details>`;
+      <div class="btns">
+        <button class="danger" data-act="clear" ${count ? '' : 'disabled'}>Clear this page</button>
+      </div>
+    </div>`;
 }
 
 export function pageView(ctx: ViewContext): string {

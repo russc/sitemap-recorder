@@ -2,7 +2,7 @@
 import { SLOTS, SLOT_LABEL, Slot } from '../../shared/ia';
 import type { IaNodeSummary } from '../../shared/ia';
 import { esc } from '../html';
-import { isOpen, store } from '../store';
+import { store } from '../store';
 import type { ViewContext } from './context';
 
 interface Row {
@@ -97,8 +97,7 @@ export function iaAddView(ctx: ViewContext): string {
        </div>`;
 
   return `
-    <details data-section="ia-add" ${isOpen('ia-add')}>
-      <summary>Add this page to the IA</summary>
+    <div class="tabpage">
       <div class="field">
         <span class="muted small">Which version is this page?</span>
         <div class="btns">${slotChoice}</div>
@@ -117,7 +116,7 @@ export function iaAddView(ctx: ViewContext): string {
         </button>
       </div>
       ${marked ? '' : '<div class="muted small">Mark something on this page first.</div>'}
-    </details>`;
+    </div>`;
 }
 
 // ---------------------------------------------------------------- the tree
@@ -159,8 +158,7 @@ export function iaTreeView(ctx: ViewContext): string {
     : '<div class="hint">No nodes yet. Mark a page, then use "Add this page to the IA".</div>';
 
   return `
-    <details data-section="ia" ${isOpen('ia')}>
-      <summary>Information architecture (${ia.nodes.length})</summary>
+    <div class="tabpage">
       <div class="field">
         <label class="muted small" for="ia-name">IA title</label>
         <input id="ia-name" type="text" data-ia-title value="${esc(ia.title)}">
@@ -174,5 +172,5 @@ export function iaTreeView(ctx: ViewContext): string {
         <button data-act="ia-open" ${ia.nodes.length ? '' : 'disabled'}>Open canvas</button>
         <button class="danger" data-act="ia-clear" ${ia.nodes.length ? '' : 'disabled'}>Clear IA</button>
       </div>
-    </details>`;
+    </div>`;
 }

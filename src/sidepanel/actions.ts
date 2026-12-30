@@ -2,7 +2,7 @@
 import { SLOT_LABEL, Slot } from '../shared/ia';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
-import { call, refresh, store, toast } from './store';
+import { PanelTab, call, refresh, store, toast } from './store';
 
 // ---------------------------------------------------------------- clicks
 
@@ -17,6 +17,10 @@ export async function onClick(event: MouseEvent) {
   const key = doc.key;
 
   switch (act) {
+    case 'tab':
+      store.tab = button.dataset.tab as PanelTab;
+      break;
+
     case 'select-toggle':
       await call({ type: 'panel:setSelecting', tabId: tab.id, on: !store.state.selecting });
       break;

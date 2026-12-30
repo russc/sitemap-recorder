@@ -393,3 +393,35 @@ button:disabled {
   font-size: 10px;
   cursor: pointer;
 }
+
+/* ---- top-level tabs ---- */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 -12px 10px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  flex: 1;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.tab.on {
+  border-color: var(--accent);
+  color: var(--fg);
+}

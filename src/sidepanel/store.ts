@@ -5,12 +5,16 @@
 import type { Slot } from '../shared/ia';
 import type { PanelMsg, PanelReply, PanelState } from '../shared/messages';
 
+export type PanelTab = 'marks' | 'add' | 'ia' | 'settings';
+
 export const store = {
   /** latest snapshot from the service worker (null until the first reply) */
   state: null as PanelState | null,
   toastText: '',
+  /** the open tab of the panel */
+  tab: 'marks' as PanelTab,
   /** which collapsible sections are expanded; survives re-renders */
-  openSections: new Set<string>(['suggestions', 'marks', 'ia-add', 'ia']),
+  openSections: new Set<string>(['suggestions']),
   /** the "Add this page to the IA" form; kept here so a re-render does not reset it */
   iaForm: { slot: 'web' as Slot, target: '', title: '', parent: '' },
 };

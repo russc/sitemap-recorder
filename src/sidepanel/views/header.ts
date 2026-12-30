@@ -1,4 +1,4 @@
-/** Top of the panel: the page, the select-mode switch and clear. */
+/** Top of the panel: the page and the select-mode switch. */
 import { esc } from '../html';
 import type { ViewContext } from './context';
 
@@ -16,7 +16,5 @@ export function headerView({ state, doc }: ViewContext): string {
         ${state.selecting ? '&#9632; Stop selecting' : '&#9998; Select'}
       </button>
     </div>
-    <div class="btns">
-      <button class="danger" data-act="clear" ${count ? '' : 'disabled'}>Clear this page</button>
-    </div>`;
+`;
 }

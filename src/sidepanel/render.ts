@@ -1,7 +1,7 @@
 /** Composes the views into the panel. */
 import { esc } from './html';
-import { setRenderHook, store } from './store';
-import { createContext } from './views/context';
+import { PanelTab, setRenderHook, store } from './store';
+import { ViewContext, createContext } from './views/context';
 import { headerView } from './views/header';
 import { iaAddView, iaTreeView } from './views/ia';
 import { pageView } from './views/page';
@@ -19,6 +19,35 @@ const NOT_ANNOTATABLE = `
     (Pages on <code>file://</code>, <code>chrome://</code> and the Web Store cannot be used.)
   </div>`;
 
+const TABS: { id: PanelTab; label: (ctx: ViewContext) => string }[] = [
+  { id: 'marks', label: (ctx) => `Marks (${Object.keys(ctx.doc.components).length})` },
+  { id: 'add', label: () => 'Add to IA' },
+  { id: 'ia', label: (ctx) => `IA (${ctx.state.ia.nodes.length})` },
+  { id: 'settings', label: () => 'Settings' },
+];
+
+function tabBar(ctx: ViewContext): string {
+  const buttons = TABS.map(
+    (tab) =>
+      `<button role="tab" class="tab ${store.tab === tab.id ? 'on' : ''}" data-act="tab" data-tab="${tab.id}"
+               aria-selected="${store.tab === tab.id}">${esc(tab.label(ctx))}</button>`,
+  ).join('');
+  return `<div class="tabs" role="tablist">${buttons}</div>`;
+}
+
+function tabPage(ctx: ViewContext): string {
+  switch (store.tab) {
+    case 'add':
+      return iaAddView(ctx);
+    case 'ia':
+      return iaTreeView(ctx);
+    case 'settings':
+      return settingsView(ctx);
+    default:
+      return pageView(ctx);
+  }
+}
+
 export function render() {
   if (!store.state) {
     app().innerHTML = '<div class="hint">Loading...</div>';
@@ -31,14 +60,7 @@ export function render() {
     return;
   }
 
-  app().innerHTML = [
-    headerView(ctx),
-    pageView(ctx),
-    iaAddView(ctx),
-    iaTreeView(ctx),
-    settingsView(ctx),
-    toastHtml(),
-  ].join('');
+  app().innerHTML = [headerView(ctx), tabBar(ctx), tabPage(ctx), toastHtml()].join('');
 }
 
 setRenderHook(render);

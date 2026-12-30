@@ -1,14 +1,11 @@
 /** Select-mode settings: suggestion strictness, learning, shadow roots. */
-import { isOpen } from '../store';
 import type { ViewContext } from './context';
 
 export function settingsView({ state }: ViewContext): string {
   const { settings } = state;
   const checked = (on: boolean) => (on ? 'checked' : '');
   return `
-    <details data-section="settings" ${isOpen('settings')}>
-      <summary>Select mode settings</summary>
-
+    <div class="tabpage">
       <div class="field">
         <label>Show suggestions with at least this confidence</label>
         <select data-setting-value="minConfidence">
@@ -24,5 +21,5 @@ export function settingsView({ state }: ViewContext): string {
         <input type="checkbox" data-setting="forceOpenShadow" ${checked(settings.forceOpenShadow)}>
         Force open shadow roots
       </label>
-    </details>`;
+    </div>`;
 }
