@@ -216,6 +216,13 @@
   border-radius: 6px;
   font-size: 12px;
 }
+.area {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
 .similar {
   display: flex;
   gap: 6px;

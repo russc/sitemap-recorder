@@ -1,5 +1,5 @@
 /** The tree the viewer draws: pages (and overlays) with their components below them. */
-import type { DesignSystemComponent, SiteMap } from './types';
+import { componentTitle, type DesignSystemComponent, type SiteMap } from './types';
 import { childPages, ComponentTreeNode, componentTree, designSystemIdOf } from './sitemap';
 
 export type TreeKind = 'root' | 'page' | 'overlay' | 'component';
@@ -34,7 +34,9 @@ function componentNode(
   return {
     id: component.id,
     kind: 'component',
-    label: component.variant ? `${component.name} (${component.variant})` : component.name,
+    label: component.variant
+      ? `${componentTitle(component)} (${component.variant})`
+      : componentTitle(component),
     sub: mapped ?? `<${component.tag}>`,
     children: node.children.map((child) => componentNode(map, designSystem, child)),
   };

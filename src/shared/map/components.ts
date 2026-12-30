@@ -8,6 +8,7 @@ export interface AddComponentInput {
   pageId: string;
   name: string;
   variant?: string;
+  contentArea?: boolean;
   tag: string;
   selectors: Selector[];
   signature: Signature;
@@ -50,6 +51,7 @@ export function addComponent(
     const previousName = existing.name;
     existing.name = name;
     if (input.variant !== undefined) existing.variant = cleanVariant(input.variant);
+    if (input.contentArea !== undefined) applyContentArea(existing, input.contentArea);
     existing.selectors = input.selectors;
     existing.signature = input.signature;
     existing.tag = input.tag;
@@ -66,6 +68,7 @@ export function addComponent(
     pageId: input.pageId,
     name,
     variant: cleanVariant(input.variant),
+    contentArea: input.contentArea || undefined,
     tag: input.tag,
     selectors: input.selectors,
     signature: input.signature,
@@ -78,6 +81,27 @@ export function addComponent(
   if (input.parentId) setParent(map, id, input.parentId);
   map.updatedAt = now;
   return { ok: true, component, created: true };
+}
+
+/** A content area has no parts, so turning one on drops any labelled parts. */
+function applyContentArea(component: ComponentInstance, on: boolean) {
+  component.contentArea = on || undefined;
+  if (on) component.properties = undefined;
+}
+
+/** Turns a component into a content area, or back into a plain component. */
+export function setContentArea(
+  map: SiteMap,
+  id: string,
+  on: boolean,
+  now = Date.now(),
+): ComponentInstance | undefined {
+  const component = map.components[id];
+  if (!component) return undefined;
+  applyContentArea(component, on);
+  component.updatedAt = now;
+  map.updatedAt = now;
+  return component;
 }
 
 /** Variants are free text; blank means "no variant". */

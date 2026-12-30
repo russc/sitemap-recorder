@@ -3,6 +3,7 @@ import { componentTree, ComponentTreeNode, flattenPages } from '../../shared/sit
 import type { SuggestionItem } from '../../shared/messages';
 import {
   PROPERTY_TYPES,
+  componentTitle,
   type ComponentInstance,
   type ComponentProperty,
   type PageNode,
@@ -137,10 +138,19 @@ function componentDetails(component: ComponentInstance): string {
     <input type="text" data-comp-variant="${esc(component.id)}" value="${esc(component.variant ?? '')}"
            placeholder="Variant (e.g. Horizontal)">`;
 
+  const area = `
+    <label class="row">
+      <input type="checkbox" data-comp-area="${esc(component.id)}" ${component.contentArea ? 'checked' : ''}>
+      Content area
+    </label>`;
+  // a content area holds other components; only components have parts
+  if (component.contentArea) return variant + area;
+
   const properties = (component.properties ?? []).map((p) => propertyRow(component, p)).join('');
   const label = component.properties?.length ? 'Edit parts' : 'Label parts';
   return `
     ${variant}
+    ${area}
     ${properties ? `<div class="properties">${properties}</div>` : ''}
     <button class="small" data-act="comp-parts" data-id="${esc(component.id)}">${label}</button>`;
 }
@@ -154,7 +164,7 @@ function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number):
     .filter((o) => o.pageId === c.pageId && o.id !== c.id)
     .map(
       (o) =>
-        `<option value="${esc(o.id)}" ${o.id === c.parentId ? 'selected' : ''}>${esc(o.name)}</option>`,
+        `<option value="${esc(o.id)}" ${o.id === c.parentId ? 'selected' : ''}>${esc(componentTitle(o))}</option>`,
     )
     .join('');
 

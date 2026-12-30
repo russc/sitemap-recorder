@@ -4,6 +4,10 @@
 
   <div class="component-only">
     <input class="variant" type="text" placeholder="Variant (optional), e.g. Horizontal" />
+    <label class="area">
+      <input type="checkbox" />
+      <span>Content area (holds other components, has no parts)</span>
+    </label>
   </div>
 
   <label class="part-only part-type">
@@ -26,12 +30,9 @@
   <div class="pop-actions">
     <button class="delete danger" type="button" hidden>Delete</button>
     <span class="spacer"></span>
-    <button class="back" type="button" hidden>&larr; Back</button>
-    <button class="skip" type="button" hidden>Skip</button>
-    <button class="done" type="button" hidden>Done</button>
     <button class="cancel" type="button">Cancel</button>
     <button class="save" type="button">Save</button>
-    <button class="next primary" type="button"></button>
+    <button class="next primary" type="button">Save &amp; label parts &rarr;</button>
   </div>
   <div class="pop-hint"></div>
 </div>

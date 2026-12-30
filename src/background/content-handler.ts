@@ -12,6 +12,7 @@ import {
   renameComponent,
   routeFor,
   setParent,
+  setContentArea,
   setVariant,
 } from '../shared/sitemap';
 import { nameKey } from '../shared/types';
@@ -79,6 +80,7 @@ export async function handleContent(
       if (!result.ok) return { error: result.error };
       const { component, previousName } = result;
       if (msg.variant !== undefined) setVariant(map, msg.id, msg.variant);
+      if (msg.contentArea !== undefined) setContentArea(map, msg.id, msg.contentArea);
       if (nameKey(previousName) !== nameKey(component.name)) {
         await updateLearned(origin, (l) =>
           moveExample(

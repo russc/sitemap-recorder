@@ -1,4 +1,5 @@
 /** Catalog view: every component grouped by the design-system component it maps to. */
+import { componentTitle } from '../shared/types';
 import { catalog, data, map, searchMatches, ui } from './state';
 import { esc, truncate } from './util';
 
@@ -17,7 +18,7 @@ function instanceCard(
     <figure class="${classes.join(' ')}" data-id="${esc(instance.componentId)}">
       ${shot ? `<img src="${shot}" alt="">` : '<div class="noshot-tile">no screenshot</div>'}
       <figcaption>
-        <b>${esc(truncate(instance.name, 28))}</b>
+        <b>${esc(truncate(componentTitle(instance), 36))}</b>
         ${instance.variant ? `<span class="pill">${esc(truncate(instance.variant, 20))}</span>` : ''}
         <span class="muted">${esc(truncate(instance.pagePath.join(' / '), 36))}</span>
       </figcaption>

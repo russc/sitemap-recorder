@@ -9,6 +9,8 @@ export interface PopoverResult {
   name: string;
   similar: boolean;
   variant: string;
+  /** only meaningful for components */
+  contentArea: boolean;
   /** only meaningful for parts */
   type: PropertyType;
 }
@@ -19,25 +21,18 @@ export interface PopoverOptions {
   anchor: { x: number; y: number; w: number; h: number };
   name: string;
   variant: string;
+  contentArea?: boolean;
   /** type preselected for a part */
   partType: PropertyType;
   /** how many look-alike elements would get the same name */
   similarCount: number;
   onSimilarHover: (on: boolean) => void;
-  /** components: save without labelling parts */
+  /** save (a part with an empty name is simply left unlabelled) */
   onSave: (result: PopoverResult) => void;
-  /** components: save and go on to the parts; parts: save the label (if named) and go to the next part */
+  /** components: save and go on to label their parts */
   onNext: (result: PopoverResult) => void;
-  /** parts: back to the previous part, or stop */
-  onBack?: (result: PopoverResult) => void;
-  onDone?: (result: PopoverResult) => void;
-  /** parts: leave this element unlabelled and go on (what was typed is dropped) */
-  onSkip?: () => void;
   onDelete?: () => void;
   onCancel: () => void;
-  /** parts: where we are in the walk-through */
-  step?: string;
-  nextLabel?: string;
 }
 
 const MARGIN = 8;
@@ -109,7 +104,7 @@ export class Popover {
     const o = this.options!;
     const isPart = o.mode === 'part';
     const titles = { new: 'Name this component', edit: 'Edit component', part: 'Label this part' };
-    this.$('.pop-title').textContent = o.step ? `${titles[o.mode]} (${o.step})` : titles[o.mode];
+    this.$('.pop-title').textContent = titles[o.mode];
     this.input().placeholder = isPart
       ? 'Property name, e.g. Image, Title'
       : 'Component name, e.g. Product Card';
@@ -140,32 +135,49 @@ export class Popover {
     similar.onmouseenter = () => o.onSimilarHover(true);
     similar.onmouseleave = () => o.onSimilarHover(false);
 
+    const area = this.areaInput();
+    area.checked = !!o.contentArea;
+    area.onchange = () => this.syncButtons();
+    area.onkeydown = (event) => this.onKey(event);
+    area.onkeyup = (event) => event.stopPropagation();
+
     const remove = this.$<HTMLButtonElement>('button.delete');
     remove.hidden = !o.onDelete;
     remove.onclick = () => o.onDelete?.();
     const button = (name: string) => this.$<HTMLButtonElement>(`button.${name}`);
-    button('cancel').hidden = isPart;
-    button('save').hidden = isPart;
-    button('back').hidden = !o.onBack;
-    button('done').hidden = !o.onDone;
-    button('skip').hidden = !o.onSkip;
     button('cancel').onclick = () => o.onCancel();
     button('save').onclick = () => this.submit(o.onSave);
-    button('back').onclick = () => this.submit(o.onBack);
-    button('done').onclick = () => this.submit(o.onDone);
-    button('skip').onclick = () => o.onSkip?.();
     button('next').onclick = () => this.submit(o.onNext);
-    button('next').textContent =
-      o.nextLabel ?? (isPart ? 'Next \u2192' : 'Next: label parts \u2192');
+    this.syncButtons();
+  }
+
+  private areaInput() {
+    return this.$<HTMLInputElement>('.area input');
+  }
+
+  /** Parts only save; a content area has no parts, so a component's "label parts" button goes away. */
+  private syncButtons() {
+    const o = this.options!;
+    const isPart = o.mode === 'part';
+    const contentArea = this.areaInput().checked;
+    this.$<HTMLButtonElement>('button.next').hidden = isPart || contentArea;
     this.$('.pop-hint').textContent = isPart
-      ? 'Enter: next part, Skip or an empty name: leave it unlabelled, Esc: stop'
-      : 'Enter: save and label its parts, Esc: cancel';
+      ? 'Enter: save, Esc: cancel'
+      : contentArea
+        ? 'Enter: save, Esc: cancel'
+        : 'Enter: save and label its parts, Esc: cancel';
   }
 
   private onKey(event: KeyboardEvent) {
     event.stopPropagation();
-    if (event.key === 'Enter') this.submit(this.options!.onNext);
+    if (event.key === 'Enter') this.submit(this.nextCallback());
     else if (event.key === 'Escape') this.options!.onCancel();
+  }
+
+  /** What Enter does: parts and content areas save; other components go on to label their parts. */
+  private nextCallback() {
+    const o = this.options!;
+    return o.mode === 'part' || this.areaInput().checked ? o.onSave : o.onNext;
   }
 
   /** Hand the typed values to a button's callback. A component needs a name; a skipped part does not. */
@@ -181,6 +193,7 @@ export class Popover {
       name,
       similar: !this.$('label.similar').hidden && similar.checked,
       variant: this.variantInput().value.trim(),
+      contentArea: this.areaInput().checked,
       type: this.$<HTMLSelectElement>('select.ptype').value as PropertyType,
     });
   }

@@ -18,6 +18,7 @@ import {
   renameComponent,
   renameName,
   renameProperty,
+  setContentArea,
   setVariant,
   repointPage,
   setMapping,
@@ -279,6 +280,13 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
     case 'panel:setVariant': {
       const map = await getMap(msg.origin);
       if (!setVariant(map, msg.id, msg.variant)) return fail('Unknown component.');
+      await afterMutation(msg.origin);
+      return ok();
+    }
+
+    case 'panel:setContentArea': {
+      const map = await getMap(msg.origin);
+      if (!setContentArea(map, msg.id, msg.contentArea)) return fail('Unknown component.');
       await afterMutation(msg.origin);
       return ok();
     }

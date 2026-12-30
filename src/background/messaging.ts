@@ -34,6 +34,7 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
           id: c.id,
           name: c.name,
           variant: c.variant,
+          contentArea: c.contentArea,
           properties: c.properties,
           parentId: c.parentId,
           selectors: c.selectors,

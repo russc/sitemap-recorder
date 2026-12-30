@@ -1,17 +1,16 @@
 /**
- * "Label parts" mode: after a component is named, walk through the elements
- * inside it one at a time and name each one as a property (image, icon, text...).
- * Next saves the name (an empty name skips the element) and moves on; clicking an
- * element on the page jumps straight to it.
+ * "Label parts" mode: after a component is named, click any element inside it to
+ * give it a label (image, icon, text...). Nothing has to be selected first and there
+ * is no walk-through: each click opens a small box to name that one element.
  *
  * Driven by SelectMode, which forwards pointer, key and draw calls while this
  * mode is active.
  */
 import type { ComponentView, ContentMsg, ContentReply, ContentSync } from '../shared/messages';
-import { ComponentProperty, nameKey } from '../shared/types';
+import { ComponentProperty, componentTitle, nameKey } from '../shared/types';
 import { boxOf, composedContains } from './dom';
 import { Box, Overlay } from './overlay';
-import { findParts, propertyTypeFor, relativePath, resolveRelative } from './parts';
+import { propertyTypeFor, relativePath, resolveRelative } from './parts';
 import { textOfElement } from './features';
 
 export type Send = (msg: ContentMsg) => Promise<ContentReply | undefined>;
@@ -37,10 +36,6 @@ interface Target {
 interface Session {
   componentId: string;
   root: Element;
-  candidates: Element[];
-  /** the elements to walk through, fixed when the walk starts, and the one being shown */
-  steps: Element[];
-  index: number;
   /** components created together with this one (the "similar elements" option) */
   siblings: Target[];
   /** set at the end when there are look-alikes to offer the labels to */
@@ -66,21 +61,13 @@ export class PartsMode {
   start(componentId: string, root: Element, siblings: Target[] = []) {
     this.pendingId = null;
     this.hovered = null;
-    this.session = {
-      componentId,
-      root,
-      candidates: findParts(root),
-      steps: findParts(root),
-      index: 0,
-      siblings,
-      offer: null,
-      editing: null,
-    };
-    if (!this.session.steps.length) {
-      this.host.flash('There is nothing inside this component to label.');
+    const view = this.host.sync()?.components.find((c) => c.id === componentId);
+    if (view?.contentArea) {
+      this.host.flash('A content area has no parts. Label the components inside it instead.');
       return this.exit();
     }
-    this.goTo(0);
+    this.session = { componentId, root, siblings, offer: null, editing: null };
+    this.host.redraw();
   }
 
   /** Start for an existing component; waits until the page has found it. */
@@ -95,7 +82,6 @@ export class PartsMode {
     const session = this.session;
     if (!session) return;
     if (!session.root.isConnected) return this.exit();
-    session.candidates = findParts(session.root);
   }
 
   private tryPending() {
@@ -135,26 +121,13 @@ export class PartsMode {
 
   // ---------------------------------------------------------------- pointer
 
-  /** The part under the pointer: a candidate, a labelled part, or (inspect any) anything inside. */
+  /** The element under the pointer, if it is inside the component (any element will do). */
   private pick(path: EventTarget[]): Element | null {
     const session = this.session;
     if (!session) return null;
-    const labelled = new Set(this.labelled().map((l) => l.el));
-    const candidates = new Set(session.candidates);
     const elements = path.filter((n): n is Element => n instanceof Element);
     if (elements.some((el) => this.host.overlay.isOwn(el))) return null;
-
-    for (const el of elements) {
-      if (el === session.root) break;
-      if (!composedContains(session.root, el)) continue;
-      if (labelled.has(el) || candidates.has(el)) return el;
-    }
-    if (this.host.sync()?.settings.inspectAny) {
-      return (
-        elements.find((el) => el !== session.root && composedContains(session.root, el)) ?? null
-      );
-    }
-    return null;
+    return elements.find((el) => el !== session.root && composedContains(session.root, el)) ?? null;
   }
 
   move(path: EventTarget[]) {
@@ -175,7 +148,7 @@ export class PartsMode {
     }
     const el = this.pick(path);
     if (!el) {
-      this.host.flash('Click an element inside the component, or press Enter to finish.');
+      this.host.flash('Click an element inside the component, or press Enter when done.');
       return;
     }
     this.openPart(el);
@@ -183,24 +156,10 @@ export class PartsMode {
 
   // ---------------------------------------------------------------- naming a part
 
-  /** Show the part at `index`; past the last one the walk is over. */
-  private goTo(index: number) {
-    const session = this.session;
-    if (!session) return;
-    if (index >= session.steps.length) return this.finish();
-    this.openPart(session.steps[Math.max(0, index)]);
-  }
-
   private openPart(el: Element) {
     const session = this.session!;
     const path = relativePath(session.root, el);
     if (!path) return;
-
-    // an element picked by hand that is not on the list is added to the end of it
-    let index = session.steps.indexOf(el);
-    if (index < 0) index = session.steps.push(el) - 1;
-    session.index = index;
-    const last = index === session.steps.length - 1;
 
     const existing = this.properties().find(
       (p) => p.path.length === path.length && p.path.every((n, i) => n === path[i]),
@@ -208,10 +167,8 @@ export class PartsMode {
     session.editing = { el, path };
     this.hovered = null;
 
-    // every button saves the typed name first (an empty name leaves the part unlabelled)
-    const then =
-      (move: () => void) => (result: { name: string; type: ComponentProperty['type'] }) =>
-        void this.commit(el, path, result, move);
+    const save = (result: { name: string; type: ComponentProperty['type'] }) =>
+      void this.commit(el, path, result);
 
     const box = boxOf(el);
     this.host.overlay.popover.open({
@@ -221,18 +178,10 @@ export class PartsMode {
       variant: '',
       partType: existing?.type ?? propertyTypeFor(el),
       similarCount: 0,
-      step: `${index + 1} of ${session.steps.length}`,
-      nextLabel: last ? 'Finish' : 'Next \u2192',
       onSimilarHover: () => undefined,
-      onSave: then(() => this.goTo(index + 1)),
-      onNext: then(() => this.goTo(index + 1)),
-      onBack: index > 0 ? then(() => this.goTo(index - 1)) : undefined,
-      onSkip: () => {
-        this.closePart();
-        this.goTo(index + 1);
-      },
-      onDone: then(() => this.finish()),
-      onDelete: existing ? () => void this.deleteProperty(existing.id, index) : undefined,
+      onSave: save,
+      onNext: save,
+      onDelete: existing ? () => void this.deleteProperty(existing.id) : undefined,
       onCancel: () => this.closePart(),
     });
     this.host.redraw();
@@ -244,12 +193,11 @@ export class PartsMode {
     this.host.redraw();
   }
 
-  /** Save the typed name (if any), then move on. A refused name keeps the popover open. */
+  /** Save the typed name (an empty name leaves the element unlabelled). A refused name keeps the popover open. */
   private async commit(
     el: Element,
     path: number[],
     result: { name: string; type: ComponentProperty['type'] },
-    move: () => void,
   ) {
     const session = this.session;
     if (!session) return;
@@ -273,10 +221,9 @@ export class PartsMode {
       this.host.flash(`Labelled "${result.name}"`);
     }
     this.closePart();
-    move();
   }
 
-  private async deleteProperty(propertyId: string, index: number) {
+  private async deleteProperty(propertyId: string) {
     const session = this.session;
     if (!session) return;
     const reply = await this.host.send({
@@ -287,12 +234,11 @@ export class PartsMode {
     this.host.applyReply(reply);
     this.host.flash('Label removed');
     this.closePart();
-    this.goTo(index + 1);
   }
 
   // ---------------------------------------------------------------- finishing
 
-  /** Enter or Esc while no popover is open. */
+  /** Enter or Esc while no popover is open: done labelling. */
   key(event: KeyboardEvent): boolean {
     const session = this.session;
     if (!session || session.editing) return false;
@@ -370,16 +316,11 @@ export class PartsMode {
       boxes.push({ x: r.left, y: r.top, w: r.width, h: r.height, kind, label });
     };
 
-    const labelled = this.labelled();
-    const labelledEls = new Set(labelled.map((l) => l.el));
-    add(session.root, 'selected', this.view()?.name);
-    for (const el of session.candidates) {
-      if (!labelledEls.has(el) && el !== this.hovered) add(el, 'part');
-    }
-    for (const { property, el } of labelled)
+    const view = this.view();
+    add(session.root, 'selected', view ? componentTitle(view) : undefined);
+    for (const { property, el } of this.labelled())
       add(el, 'labeled', `${property.name} (${property.type})`);
-    if (session.editing)
-      add(session.editing.el, 'hover', `${session.index + 1}/${session.steps.length}`);
+    if (session.editing) add(session.editing.el, 'hover');
     else if (this.hovered) add(this.hovered, 'hover', propertyTypeFor(this.hovered));
     for (const target of session.offer ?? []) add(target.el, 'similar');
     return boxes;

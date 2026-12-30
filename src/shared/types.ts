@@ -94,6 +94,8 @@ export interface ComponentInstance {
   name: string;
   /** free-text variant of the component, for example "Horizontal" */
   variant?: string;
+  /** a region of the page that holds other components, shown as "Content Area - Name"; it has no parts */
+  contentArea?: boolean;
   /** labelled parts of the component */
   properties?: ComponentProperty[];
   tag: string;
@@ -173,4 +175,8 @@ export interface SiteMap {
 // ---------------------------------------------------------------- shared helpers
 
 /** Normalizes a free-text name so "Product Card" and "product  card" count as one name. */
+/** What a component is called on screen: content areas are prefixed. */
+export const componentTitle = (c: { name: string; contentArea?: boolean }) =>
+  c.contentArea ? `Content Area - ${c.name}` : c.name;
+
 export const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();

@@ -1,6 +1,11 @@
 /** The right-hand panel: site overview, or details of the selected page, overlay or component. */
 import { ComponentTreeNode, componentTree, pathTo, childPages } from '../shared/sitemap';
-import type { ComponentInstance, ComponentProperty, PageNode } from '../shared/types';
+import {
+  componentTitle,
+  type ComponentInstance,
+  type ComponentProperty,
+  type PageNode,
+} from '../shared/types';
 import { catalog, data, designSystem, designSystemNameOf, labelFor, map, ui } from './state';
 import { esc, truncate } from './util';
 
@@ -138,7 +143,7 @@ function componentDetail(component: ComponentInstance): string {
     .map((c) => link(c.id));
 
   return `
-    <h2>${esc(component.name)}${component.variant ? ` <span class="muted">(${esc(component.variant)})</span>` : ''}</h2>
+    <h2>${esc(componentTitle(component))}${component.variant ? ` <span class="muted">(${esc(component.variant)})</span>` : ''}</h2>
     <div class="muted">on ${link(component.pageId)}${parent ? ` inside ${parent}` : ''}</div>
     <div class="pill-row">
       <span class="pill">&lt;${esc(component.tag)}&gt;</span>

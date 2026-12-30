@@ -18,6 +18,7 @@ import type {
   SuggestionItem,
 } from '../shared/messages';
 import { Confidence, Signature, similarity } from '../shared/signature';
+import { componentTitle } from '../shared/types';
 import { Candidate, findCandidates } from './candidates';
 import {
   boxOf,
@@ -303,8 +304,14 @@ export class SelectMode {
       add(this.boxFor(c.el, 'candidate'));
     }
     for (const [id, el] of this.resolved) {
-      const name = this.sync?.components.find((v) => v.id === id)?.name;
-      add(this.boxFor(el, id === this.highlightId ? 'highlight' : 'selected', name));
+      const view = this.sync?.components.find((v) => v.id === id);
+      add(
+        this.boxFor(
+          el,
+          id === this.highlightId ? 'highlight' : 'selected',
+          view ? componentTitle(view) : undefined,
+        ),
+      );
     }
     // labelled parts stay visible outside the labelling walk
     for (const [id, el] of this.resolved) {
@@ -339,7 +346,8 @@ export class SelectMode {
 
   private describeHover(el: Element): string {
     const id = this.resolvedIds.get(el);
-    if (id) return this.sync?.components.find((c) => c.id === id)?.name ?? el.localName;
+    const view = id ? this.sync?.components.find((c) => c.id === id) : undefined;
+    if (view) return componentTitle(view);
     const suggestion = this.suggestionByEl.get(el);
     if (suggestion) return `Accept "${suggestion.name}"`;
     return crumbLabel(el);
@@ -544,10 +552,10 @@ export class SelectMode {
   private openEdit(id: string, el: Element) {
     this.target = { el, editId: id };
     const view = this.sync?.components.find((c) => c.id === id);
-    this.showPopover(view?.name ?? '', view?.variant ?? '');
+    this.showPopover(view?.name ?? '', view?.variant ?? '', !!view?.contentArea);
   }
 
-  private showPopover(name: string, variant = '') {
+  private showPopover(name: string, variant = '', contentArea = false) {
     const target = this.target!;
     const el = target.el;
     const box = boxOf(el);
@@ -558,6 +566,7 @@ export class SelectMode {
       anchor: { x: box.left, y: box.top, w: box.width, h: box.height },
       name,
       variant,
+      contentArea,
       partType: 'text',
       similarCount: editing ? 0 : this.findSimilar(el).length,
       onSimilarHover: (on) => {
@@ -580,7 +589,7 @@ export class SelectMode {
   }
 
   /** Save the component; with `thenParts`, go on to label the elements inside it. */
-  private async submit({ name, similar, variant }: PopoverResult, thenParts: boolean) {
+  private async submit({ name, similar, variant, contentArea }: PopoverResult, thenParts: boolean) {
     const target = this.target;
     if (!target) return;
     if (target.editId) {
@@ -589,6 +598,7 @@ export class SelectMode {
         id: target.editId,
         name,
         variant,
+        contentArea,
       });
       const el = target.el;
       this.closePopover();
@@ -601,12 +611,12 @@ export class SelectMode {
     const elements = [el, ...(similar ? this.findSimilar(el) : [])];
     this.closePopover();
     const reply = await this.save(
-      elements.map((e) => this.draftFor(e, name, variant)),
+      elements.map((e) => this.draftFor(e, name, variant, contentArea)),
       'manual',
       elements.length === 1 ? `Saved "${name}"` : `Saved "${name}" on ${elements.length} elements`,
     );
 
-    // "Next" walks through the parts of the new component
+    // "Save & label parts" goes on to the parts of the new component
     const ids = reply?.ids;
     if (thenParts && ids?.length) {
       const siblings = elements.slice(1).map((e, i) => ({ id: ids[i + 1], el: e }));
@@ -634,7 +644,7 @@ export class SelectMode {
 
   // ---------------------------------------------------------------- drafts and similar elements
 
-  private draftFor(el: Element, name: string, variant = ''): ComponentDraft {
+  private draftFor(el: Element, name: string, variant = '', contentArea = false): ComponentDraft {
     const parent = this.innermostComponentAround(el);
     const adoptIds = [...this.resolved]
       .filter(([id, inner]) => {
@@ -648,6 +658,7 @@ export class SelectMode {
     return {
       name,
       variant: variant || undefined,
+      contentArea: contentArea || undefined,
       tag: el.localName,
       selectors: buildSelectors(el, textOfElement(el).slice(0, 40)),
       signature: signatureOfElement(el),

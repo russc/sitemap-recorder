@@ -12,15 +12,21 @@ import {
   emptyMap,
   nameSummaries,
   renameProperty,
+  setContentArea,
   setVariant,
 } from '../src/shared/sitemap';
+import { componentTitle } from '../src/shared/types';
 import { ORIGIN, selectorsFor, signatureOf, url } from './helpers';
 
 function setup() {
   const map = emptyMap(ORIGIN);
   const home = addPage(map, { url: url('/'), title: 'Home', name: 'Home' });
   if (!home.ok) throw new Error('setup failed');
-  const add = (name: string, css: string, extra: { variant?: string } = {}) => {
+  const add = (
+    name: string,
+    css: string,
+    extra: { variant?: string; contentArea?: boolean } = {},
+  ) => {
     const r = addComponent(map, {
       pageId: home.page.id,
       name,
@@ -152,5 +158,30 @@ describe('export and import', () => {
       variant: 'Horizontal',
       properties: [{ name: 'Image', type: 'image', path: [0, 0] }],
     });
+  });
+});
+
+describe('content areas', () => {
+  it('are components marked as content areas, shown with a prefix', () => {
+    const { map, add } = setup();
+    const area = add('Main', 'main', { contentArea: true });
+    expect(area.contentArea).toBe(true);
+    expect(componentTitle(area)).toBe('Content Area - Main');
+    expect(componentTitle(add('Card', 'app-card'))).toBe('Card');
+    expect(map.components[area.id].contentArea).toBe(true);
+  });
+
+  it('lose their parts when a component becomes a content area, and can go back', () => {
+    const { map, add } = setup();
+    const card = add('Card', 'app-card');
+    addProperty(map, card.id, image);
+    expect(map.components[card.id].properties).toHaveLength(1);
+
+    setContentArea(map, card.id, true);
+    expect(map.components[card.id].contentArea).toBe(true);
+    expect(map.components[card.id].properties ?? []).toHaveLength(0);
+
+    setContentArea(map, card.id, false);
+    expect(map.components[card.id].contentArea).toBeUndefined();
   });
 });
