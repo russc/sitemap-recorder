@@ -34,7 +34,7 @@ function suggestionsView(ctx: ViewContext): string {
          <button data-act="reject-all">Reject all</button>
        </div>
        <div class="list">${items.map(suggestionRow).join('')}</div>`
-    : '<div class="muted">Nothing to suggest yet. Mark some elements and look-alikes will show up here.</div>';
+    : '<div class="muted"><p>Nothing to suggest yet. Mark some elements and look-alikes will show up here.</p></div>';
 
   return `
     <details data-section="suggestions" ${isOpen('suggestions')}>
@@ -103,7 +103,7 @@ function marksView(ctx: ViewContext): string {
 
   return `
     <div class="tabpage">
-      ${count ? `<div class="list">${rows}</div>` : `<div class="hint">${hint}</div>`}
+      ${count ? `<div class="list">${rows}</div>` : `<div class="hint"><p>${hint}</p></div>`}
       <div class="btns">
         <button class="danger" data-act="clear" ${count ? '' : 'disabled'}>Clear this page</button>
       </div>

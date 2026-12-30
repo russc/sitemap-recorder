@@ -14,6 +14,7 @@ import { MAP_CHANGED } from '../shared/messages';
 import { Canvas } from './canvas';
 import { ViewerCard, ViewerData, embeddedData, storedData } from './data';
 import { el, hostOf } from './dom';
+import { cardHash, cardIdFromHash, cardUrl, copyText } from './link';
 import { openLightbox } from './lightbox';
 
 interface Context {
@@ -21,6 +22,8 @@ interface Context {
   canvas: Canvas;
   /** cards can be moved (in the extension; an exported file is for looking) */
   editable: boolean;
+  /** a card a link asked to show */
+  linkedId: string | null;
 }
 
 /** Keeps the dragged card above the others. */
@@ -52,7 +55,11 @@ function slotView(ctx: Context, card: ViewerCard, platform: Platform): HTMLEleme
     body = el(
       'div',
       { class: 'empty', style: `height: ${G.emptyHeight}px` },
-      version ? 'Picture missing' : `No ${PLATFORM_LABEL[platform].toLowerCase()} page`,
+      el(
+        'p',
+        {},
+        version ? 'Picture missing' : `No ${PLATFORM_LABEL[platform].toLowerCase()} page`,
+      ),
     );
   }
   return el(
@@ -115,17 +122,36 @@ function render(ctx: Context, world: HTMLElement) {
   world.replaceChildren();
   for (const card of ctx.data.cards) {
     const { w, h } = cardSize(card);
+    const link = el('button', {
+      class: 'card-link',
+      type: 'button',
+      title: 'Copy a link to this card',
+      'aria-label': `Copy a link to ${card.title}`,
+    });
+    link.append(el('span', {}, 'Link'));
+    link.addEventListener('pointerdown', (event) => event.stopPropagation());
+    link.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const url = cardUrl(location.href, card.id);
+      void copyText(url).then((copied) => {
+        link.querySelector('span')!.textContent = copied ? 'Copied' : 'Copy failed';
+        setTimeout(() => (link.querySelector('span')!.textContent = 'Link'), 1600);
+      });
+      history.replaceState(null, '', cardHash(card.id));
+    });
     const view = el(
       'section',
       {
-        class: `card${ctx.editable ? ' movable' : ''}`,
+        class: `card${ctx.editable ? ' movable' : ''}${ctx.linkedId === card.id ? ' linked' : ''}`,
         'data-card': card.id,
+        id: `card-${card.id}`,
         style: `left: ${card.x}px; top: ${card.y}px; width: ${w}px; height: ${h}px`,
       },
       el(
         'header',
         { style: `height: ${G.headHeight}px` },
         el('h2', { title: card.title }, card.title),
+        link,
       ),
       el('div', { class: 'slots' }, ...PLATFORMS.map((p) => slotView(ctx, card, p))),
     );
@@ -190,6 +216,22 @@ async function main() {
     'drag the background to pan · scroll to move · Ctrl/⌘ + scroll or pinch to zoom · click a picture to open it';
 
   let first = true;
+  const linkedCard = () => {
+    const id = cardIdFromHash(location.hash);
+    return id ? (data.cards.find((card) => card.id === id) ?? null) : null;
+  };
+  const showLinked = () => {
+    const card = linkedCard();
+    if (!card) return false;
+    const { w, h } = cardSize(card);
+    canvas.fit({ x: card.x, y: card.y, w, h });
+    return true;
+  };
+  window.addEventListener('hashchange', () => {
+    if (!showLinked()) return;
+    render({ data, canvas, editable, linkedId: cardIdFromHash(location.hash) }, world);
+  });
+
   const show = (next: ViewerData) => {
     data = next;
     document.title = `${data.title} - Page Annotator`;
@@ -197,12 +239,12 @@ async function main() {
     meta.textContent =
       `${data.cards.length} ${data.cards.length === 1 ? 'card' : 'cards'}` +
       (data.exportedAt ? ` · exported ${new Date(data.exportedAt).toLocaleString()}` : '');
-    render({ data, canvas, editable }, world);
+    render({ data, canvas, editable, linkedId: cardIdFromHash(location.hash) }, world);
     empty.remove();
     if (!data.cards.length) stage.append(empty);
     if (first) {
       first = false;
-      fit();
+      if (!showLinked()) fit();
     }
   };
 

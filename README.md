@@ -59,6 +59,7 @@ Every card shows its Web and Mobile pages side by side, under the card's name. A
 - **Pan** by dragging the background, or with two-finger scrolling or the mouse wheel.
 - **Zoom** with `Ctrl`/`⌘` + wheel or by pinching, at the pointer; or use **+**, **−**, **Fit** (everything on screen) and **100%** in the toolbar (`+`, `-`, `F`, `0` on the keyboard).
 - **Click a picture** to open it at the page's own width, with its address, its place in the navigation, when it was captured and the tree of its marks (icon, colour and the same labels as in the panel). `Esc` closes it.
+- **Link to a card** with **Link** on the card (or on the Canvas tab). The address ends in `#card=<id>`; opening it shows that card. A link to the extension's canvas works for anyone who has the extension; a link to an exported `index.html` works for anyone who has that folder.
 
 The canvas in the extension (**Open canvas**) follows changes as you make them. The exported canvas is the same viewer in one HTML file.
 

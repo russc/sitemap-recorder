@@ -151,6 +151,16 @@ label.row,
   margin-bottom: 8px;
 }
 
+.header-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.header-actions button {
+  white-space: nowrap;
+}
+
 .origin {
   flex: 1;
   min-width: 0;
@@ -158,6 +168,17 @@ label.row,
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.origin p,
+.hint p,
+.toast p,
+.muted p {
+  margin: 0;
+}
+
+.hint p + p {
+  margin-top: 8px;
 }
 
 .toggles {

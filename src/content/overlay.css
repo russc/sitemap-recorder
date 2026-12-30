@@ -165,7 +165,7 @@
   z-index: 2147483647;
 }
 .pop-title {
-  margin-bottom: 8px;
+  margin: 0 0 8px;
   font-weight: 600;
 }
 .pop input.name,
@@ -250,7 +250,7 @@
   color: #b91c1c;
 }
 .pop-hint {
-  margin-top: 6px;
+  margin: 6px 0 0;
   font-size: 11px;
   color: #6b7280;
 }

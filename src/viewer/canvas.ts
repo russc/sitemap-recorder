@@ -30,7 +30,7 @@ export class Canvas {
   private apply() {
     const { x, y, k } = this.view;
     this.world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-    this.stage.style.setProperty('--grid', `${24 * k}px`);
+    this.stage.style.setProperty('--grid', `${36 * k}px`);
     this.stage.style.setProperty('--gx', `${x}px`);
     this.stage.style.setProperty('--gy', `${y}px`);
     this.onChange(this.view);

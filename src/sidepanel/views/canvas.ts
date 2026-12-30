@@ -89,7 +89,7 @@ export function canvasAddView(ctx: ViewContext): string {
          </select>
        </div>`
     : `<div class="muted small">
-         There is no ${label} navigation yet.
+         <p>There is no ${label} navigation yet.</p>
          <button class="small" data-act="tab" data-tab="settings">Add its tabs in Settings</button>
        </div>`;
 
@@ -113,7 +113,7 @@ export function canvasAddView(ctx: ViewContext): string {
           ${ctx.state.exporting ? 'Capturing...' : 'Add page'}
         </button>
       </div>
-      ${marked ? '' : '<div class="muted small">Mark something on this page first.</div>'}
+      ${marked ? '' : '<div class="muted small"><p>Mark something on this page first.</p></div>'}
     </div>`;
 }
 
@@ -149,6 +149,7 @@ function cardRow(ctx: ViewContext, card: CardSummary): string {
         ${PLATFORMS.map((p) => platformRow(ctx, card, p)).join('')}
       </div>
       <div class="stack">
+        <button class="small" data-act="canvas-link" data-id="${esc(card.id)}" title="Copy a link that opens the canvas on this card">Link</button>
         <button class="small danger" data-act="canvas-delete" data-id="${esc(card.id)}" title="Remove this card">&#10005;</button>
       </div>
     </div>`;
@@ -160,7 +161,7 @@ export function canvasCardsView(ctx: ViewContext): string {
 
   const body = canvas.cards.length
     ? `<div class="list">${canvas.cards.map((c) => cardRow(ctx, c)).join('')}</div>`
-    : '<div class="hint">No cards yet. Mark a page, then use "Add to canvas".</div>';
+    : '<div class="hint"><p>No cards yet. Mark a page, then use "Add to canvas".</p></div>';
 
   return `
     <div class="tabpage">

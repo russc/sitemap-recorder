@@ -165,19 +165,26 @@ export class SelectMode {
   // ---------------------------------------------------------------- export
 
   private savedScroll: { x: number; y: number } | null = null;
-  private hiddenFixed: { el: HTMLElement; visibility: string; priority: string }[] = [];
+  /** fixed/sticky chrome seen at the top (from scroll 0); kept hidden on every later tile */
+  private pinnedChrome = new Set<HTMLElement>();
+  private hiddenFixed: {
+    el: HTMLElement;
+    display: string;
+    displayPriority: string;
+  }[] = [];
 
   /**
    * Where every mark is on the page (page pixels), plus the page size. Hides the overlay.
-   * The page is scrolled to the top first and measured there, because that is where the first
-   * picture is taken: sticky and fixed elements (a header, a nav) sit at their own top position
-   * only at scroll 0, and anything measured further down would be drawn at the wrong place.
+   * Sticky/fixed header chrome is removed for the whole capture so marks and tiles share the
+   * same layout; rects are measured after that chrome is hidden at scroll 0.
    */
   async exportPrepare(): Promise<ExportPrep> {
     this.overlay.popover.close();
     this.overlay.setHidden(true);
     this.savedScroll = { x: window.scrollX, y: window.scrollY };
     await this.scrollAndSettle(0, 500);
+    this.catalogPinnedChrome();
+    await this.applyExportChromeHiding();
 
     const items: ExportItem[] = [];
     const rectOf = (el: Element) => {
@@ -214,45 +221,118 @@ export class SelectMode {
     };
   }
 
-  /**
-   * Scrolls to `y` and waits for the page to settle; returns where it actually is.
-   * From the second picture on, fixed and sticky elements are hidden so they do not repeat.
-   * That is done after scrolling, not before: many headers only become fixed or sticky once
-   * the page has scrolled, and the ones hidden earlier stay hidden.
-   */
-  async exportScroll(y: number, hideFixed: boolean): Promise<number> {
-    const actual = await this.scrollAndSettle(y, hideFixed ? 250 : 450);
-    if (!hideFixed) return actual;
-
-    // hiding can move other things (an element that leaves the flow, a header that reacts),
-    // so look again until nothing new turns up
-    for (let pass = 0; pass < 4; pass++) {
-      if (!this.hideFixedElements()) break;
-      await new Promise((resolve) => setTimeout(resolve, 120));
-    }
+  /** Scrolls to `y`, hides header chrome, and waits for the page to settle. */
+  async exportScroll(y: number): Promise<number> {
+    await this.scrollAndSettle(y, 350);
+    await this.applyExportChromeHiding();
     return window.scrollY;
   }
 
-  /** Hides the fixed and sticky elements that are not hidden yet (inside open shadow roots too). */
-  private hideFixedElements(): boolean {
-    const already = new Set(this.hiddenFixed.map((h) => h.el));
-    let hidden = false;
-    const hide = (root: ParentNode) => {
-      for (const el of root.querySelectorAll<HTMLElement>('*')) {
-        if (el.shadowRoot) hide(el.shadowRoot);
-        if (already.has(el)) continue;
-        const position = getComputedStyle(el).position;
-        if (position !== 'fixed' && position !== 'sticky') continue;
-        this.hiddenFixed.push({
-          el,
-          visibility: el.style.getPropertyValue('visibility'),
-          priority: el.style.getPropertyPriority('visibility'),
-        });
-        el.style.setProperty('visibility', 'hidden', 'important');
-        hidden = true;
-      }
+  private async waitForPaint() {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  /** Every fixed/sticky element on the page (and in open shadow roots), including html and body. */
+  private forEachElement(fn: (el: HTMLElement) => void) {
+    const walk = (root: ParentNode) => {
+      if (root instanceof HTMLElement) fn(root);
+      if (root instanceof HTMLElement && root.shadowRoot) walk(root.shadowRoot);
+      for (const child of root.children) walk(child);
     };
-    hide(document.body);
+    walk(document.documentElement);
+  }
+
+  private isPinned(el: HTMLElement) {
+    const position = getComputedStyle(el).position;
+    return position === 'fixed' || position === 'sticky';
+  }
+
+  private looksLikeHeaderChrome(el: HTMLElement, s = getComputedStyle(el)) {
+    const z = Number.isFinite(Number(s.zIndex)) ? Number(s.zIndex) : 0;
+    return (
+      el.tagName === 'HEADER' ||
+      el.tagName === 'NAV' ||
+      el.getAttribute('role') === 'banner' ||
+      el.getAttribute('role') === 'navigation' ||
+      z >= 100
+    );
+  }
+
+  private isViewportTopBand(el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    if (r.width < window.innerWidth * 0.55 || r.height < 24 || r.height > 320) return false;
+    if (r.top > 8 || r.bottom < 16) return false;
+    return this.looksLikeHeaderChrome(el) || this.isPinned(el);
+  }
+
+  /** At scroll 0: remember the nav chrome that would repeat on later tiles. */
+  private catalogPinnedChrome() {
+    this.pinnedChrome.clear();
+    this.forEachElement((el) => {
+      if (this.isPinned(el) || this.isViewportTopBand(el)) this.pinnedChrome.add(el);
+    });
+  }
+
+  private async applyExportChromeHiding() {
+    for (let pass = 0; pass < 6; pass++) {
+      this.rehidePinnedChrome();
+      const a = this.hideNewPinnedChrome();
+      const b = this.hideViewportTopChrome();
+      if (!a && !b) break;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    await this.waitForPaint();
+  }
+
+  private hiddenSet() {
+    return new Set(this.hiddenFixed.map((h) => h.el));
+  }
+
+  private hidePinnedElement(el: HTMLElement) {
+    if (this.hiddenSet().has(el)) return;
+    this.hiddenFixed.push({
+      el,
+      display: el.style.getPropertyValue('display'),
+      displayPriority: el.style.getPropertyPriority('display'),
+    });
+    el.style.setProperty('display', 'none', 'important');
+    this.pinnedChrome.add(el);
+  }
+
+  private rehidePinnedChrome() {
+    for (const el of this.pinnedChrome) {
+      if (el.isConnected) this.hidePinnedElement(el);
+    }
+  }
+
+  /**
+   * Some sites pin the nav with transforms or high z-index instead of fixed/sticky.
+   * On tiles below the top, hide a full-width bar flush with the viewport top.
+   */
+  private hideViewportTopChrome(): boolean {
+    const already = this.hiddenSet();
+    const candidates: HTMLElement[] = [];
+    this.forEachElement((el) => {
+      if (already.has(el) || !this.isViewportTopBand(el)) return;
+      candidates.push(el);
+    });
+    const outer = candidates.filter(
+      (el) => !candidates.some((other) => other !== el && other.contains(el)),
+    );
+    for (const el of outer) this.hidePinnedElement(el);
+    return outer.length > 0;
+  }
+
+  /** Hides fixed/sticky elements not hidden yet. */
+  private hideNewPinnedChrome(): boolean {
+    const already = this.hiddenSet();
+    let hidden = false;
+    this.forEachElement((el) => {
+      if (already.has(el) || !this.isPinned(el)) return;
+      this.hidePinnedElement(el);
+      hidden = true;
+    });
     return hidden;
   }
 
@@ -265,11 +345,12 @@ export class SelectMode {
   }
 
   exportRestore() {
-    for (const { el, visibility, priority } of this.hiddenFixed) {
-      if (visibility) el.style.setProperty('visibility', visibility, priority);
-      else el.style.removeProperty('visibility');
+    for (const { el, display, displayPriority } of this.hiddenFixed) {
+      if (display) el.style.setProperty('display', display, displayPriority);
+      else el.style.removeProperty('display');
     }
     this.hiddenFixed = [];
+    this.pinnedChrome.clear();
     if (this.savedScroll) {
       const { x, y } = this.savedScroll;
       window.scrollTo({ left: x, top: y, behavior: 'instant' });

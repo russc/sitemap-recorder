@@ -115,7 +115,7 @@ export type ToContentMsg =
   | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
   | { type: 'highlight'; id: string | null }
   | { type: 'exportPrepare' }
-  | { type: 'exportScroll'; y: number; hideFixed: boolean }
+  | { type: 'exportScroll'; y: number }
   | { type: 'exportRestore' };
 
 /** One annotation as it sits on the page right now, in page (document) pixels. */

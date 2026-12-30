@@ -296,4 +296,8 @@ export async function exportCanvas(returnData = false): Promise<CanvasExportResu
   };
 }
 
-export const openCanvas = () => chrome.tabs.create({ url: chrome.runtime.getURL('canvas.html') });
+export const openCanvas = (cardId?: string) =>
+  chrome.tabs.create({
+    url:
+      chrome.runtime.getURL('canvas.html') + (cardId ? `#card=${encodeURIComponent(cardId)}` : ''),
+  });

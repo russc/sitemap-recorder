@@ -62,7 +62,7 @@ function main() {
         void select.exportPrepare().then((prep) => sendResponse(prep));
         return true;
       case 'exportScroll':
-        void select.exportScroll(msg.y, msg.hideFixed).then((y) => sendResponse(y));
+        void select.exportScroll(msg.y).then((y) => sendResponse(y));
         return true;
       case 'exportRestore':
         select.exportRestore();

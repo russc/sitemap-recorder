@@ -90,6 +90,17 @@ export async function onClick(event: MouseEvent) {
       await call({ type: 'panel:canvasOpen' });
       break;
 
+    case 'canvas-link': {
+      const url = `${chrome.runtime.getURL('canvas.html')}#card=${encodeURIComponent(id)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied. It opens the canvas on this card.');
+      } catch {
+        toast(url);
+      }
+      break;
+    }
+
     case 'canvas-clear':
       if (confirm('Remove every card and picture from the canvas? The navigation tabs stay.')) {
         await call({ type: 'panel:canvasClear' });

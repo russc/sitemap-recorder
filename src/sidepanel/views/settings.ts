@@ -41,7 +41,7 @@ function platformNav(ctx: ViewContext, platform: Platform): string {
   return `
     <div class="panel-box">
       <div class="row-between"><b>${label} navigation</b><span class="muted small">${items.length} tabs</span></div>
-      ${rows || `<div class="muted small">No tabs yet.</div>`}
+      ${rows || `<div class="muted small"><p>No tabs yet.</p></div>`}
       ${addRow(platform, '', `New top-level tab`)}
     </div>`;
 }

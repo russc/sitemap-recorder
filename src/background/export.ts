@@ -160,7 +160,6 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
   const vh = prep.viewport.h;
   const pageHeight = Math.min(prep.height, MAX_PAGE_HEIGHT);
 
-  // one picture per viewport height from the top; the last one lines up with the bottom
   const tops: number[] = [];
   for (let y = 0; y < pageHeight; y += vh) tops.push(Math.min(y, Math.max(0, pageHeight - vh)));
   const unique = [...new Set(tops)];
@@ -170,8 +169,8 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
     const actual = (await sendToTab(tabId, {
       type: 'exportScroll',
       y: unique[i],
-      hideFixed: i > 0,
     })) as number | undefined;
+    await sleep(80);
     tiles.push({ y: actual ?? unique[i], bitmap: await captureTile(tab.windowId) });
   }
 
@@ -186,7 +185,8 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, vw, pageHeight);
   for (const { y, bitmap } of tiles) {
-    ctx.drawImage(bitmap, 0, y, vw, bitmap.height / dpr);
+    const tileH = bitmap.height / dpr;
+    ctx.drawImage(bitmap, 0, y, vw, tileH);
     bitmap.close();
   }
 

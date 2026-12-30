@@ -10,13 +10,13 @@ import { settingsView } from './views/settings';
 const app = () => document.getElementById('app')!;
 
 function toastHtml(): string {
-  return store.toastText ? `<div class="toast">${esc(store.toastText)}</div>` : '';
+  return store.toastText ? `<div class="toast"><p>${esc(store.toastText)}</p></div>` : '';
 }
 
 const NOT_ANNOTATABLE = `
   <div class="hint">
-    Open an http(s) page in the active tab, press <b>Select</b> and click the parts of the page to mark them.<br><br>
-    (Pages on <code>file://</code>, <code>chrome://</code> and the Web Store cannot be used.)
+    <p>Open an http(s) page in the active tab, press <b>Select</b> and click the parts of the page to mark them.</p>
+    <p>(Pages on <code>file://</code>, <code>chrome://</code> and the Web Store cannot be used.)</p>
   </div>`;
 
 const TABS: { id: PanelTab; label: (ctx: ViewContext) => string }[] = [
@@ -50,7 +50,7 @@ function tabPage(ctx: ViewContext): string {
 
 export function render() {
   if (!store.state) {
-    app().innerHTML = '<div class="hint">Loading...</div>';
+    app().innerHTML = '<div class="hint"><p>Loading...</p></div>';
     return;
   }
 
