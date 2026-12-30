@@ -92,7 +92,7 @@ Marks are kept with the version when you add the page, so the exported JSON desc
 
 Every named element is remembered as a _signature_: its tag, role, Angular host marker, normalized classes (framework noise removed), attribute names that describe variants, the shape of its children (`div[img,h3,p]|button[]`) and a coarse size class. Text, ids and positions are ignored, so "Product Card" with different data still matches.
 
-- Look-alikes are searched among components, landmarks, repeated structures and controls, and are not outlined until suggested. One that is similar enough to a named element is suggested with that name, kind and variant, such as `Card (Horizontal)?`. The minimum confidence is a setting.
+- Look-alikes are searched among components, landmarks, repeated structures and controls, and are not outlined until suggested. One that is similar enough to a named element is suggested with that name, kind and variant, such as `Card (Horizontal)?`. Content areas are never suggested, only components and properties; you mark areas yourself. The minimum confidence is a setting.
 - Rejecting a suggestion remembers it: the same name is not suggested again once rejections outweigh acceptances.
 - What is learned is kept per site, on your computer. **Forget learned names** in the settings clears it for the site.
 

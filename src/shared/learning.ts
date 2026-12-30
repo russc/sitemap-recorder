@@ -153,7 +153,7 @@ const REJECT_SIMILARITY = 0.95;
 
 /**
  * Best guess for what an element with `signature` is called, or null.
- * Only names you have accepted at least once are considered, and a name you
+ * Only components and properties you have accepted at least once are considered, and a name you
  * keep rejecting for a look-alike is not suggested again.
  */
 export function suggest(learned: LearnedExample[], signature: Signature): Suggestion | null {
@@ -163,7 +163,8 @@ export function suggest(learned: LearnedExample[], signature: Signature): Sugges
   >();
 
   for (const e of learned) {
-    if (e.accepted <= 0) continue;
+    // content areas are marked by hand: they are never suggested
+    if (e.accepted <= 0 || e.kind === 'area') continue;
     const score = similarity(signature, e.signature);
     if (score < MEDIUM_CONFIDENCE) continue;
     const key = nameKey(e.name);

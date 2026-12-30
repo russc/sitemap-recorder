@@ -54,6 +54,14 @@ describe('learning', () => {
     expect(suggest(learned, banner)).toBeNull();
   });
 
+  it('never suggests a content area, even when it looks the same', () => {
+    let learned = recordAccepted([], card, 'Main', 1, undefined, 'area');
+    expect(suggest(learned, card)).toBeNull();
+    // a component with the same look is still suggested
+    learned = recordAccepted(learned, card, 'Card', 2, undefined, 'component');
+    expect(suggest(learned, card)).toMatchObject({ name: 'Card', kind: 'component' });
+  });
+
   it('suggests what it was marked as, and follows a change of kind', () => {
     let learned = recordAccepted([], card, 'Title', 1, undefined, 'property');
     expect(suggest(learned, card)).toMatchObject({ name: 'Title', kind: 'property' });
