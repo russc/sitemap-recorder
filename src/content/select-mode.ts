@@ -217,25 +217,43 @@ export class SelectMode {
   /**
    * Scrolls to `y` and waits for the page to settle; returns where it actually is.
    * From the second picture on, fixed and sticky elements are hidden so they do not repeat.
+   * That is done after scrolling, not before: many headers only become fixed or sticky once
+   * the page has scrolled, and the ones hidden earlier stay hidden.
    */
   async exportScroll(y: number, hideFixed: boolean): Promise<number> {
-    if (hideFixed && !this.hiddenFixed.length) {
-      const hide = (root: ParentNode) => {
-        for (const el of root.querySelectorAll<HTMLElement>('*')) {
-          if (el.shadowRoot) hide(el.shadowRoot);
-          const position = getComputedStyle(el).position;
-          if (position !== 'fixed' && position !== 'sticky') continue;
-          this.hiddenFixed.push({
-            el,
-            visibility: el.style.getPropertyValue('visibility'),
-            priority: el.style.getPropertyPriority('visibility'),
-          });
-          el.style.setProperty('visibility', 'hidden', 'important');
-        }
-      };
-      hide(document.body);
+    const actual = await this.scrollAndSettle(y, hideFixed ? 250 : 450);
+    if (!hideFixed) return actual;
+
+    // hiding can move other things (an element that leaves the flow, a header that reacts),
+    // so look again until nothing new turns up
+    for (let pass = 0; pass < 4; pass++) {
+      if (!this.hideFixedElements()) break;
+      await new Promise((resolve) => setTimeout(resolve, 120));
     }
-    return this.scrollAndSettle(y, hideFixed ? 250 : 450);
+    return window.scrollY;
+  }
+
+  /** Hides the fixed and sticky elements that are not hidden yet (inside open shadow roots too). */
+  private hideFixedElements(): boolean {
+    const already = new Set(this.hiddenFixed.map((h) => h.el));
+    let hidden = false;
+    const hide = (root: ParentNode) => {
+      for (const el of root.querySelectorAll<HTMLElement>('*')) {
+        if (el.shadowRoot) hide(el.shadowRoot);
+        if (already.has(el)) continue;
+        const position = getComputedStyle(el).position;
+        if (position !== 'fixed' && position !== 'sticky') continue;
+        this.hiddenFixed.push({
+          el,
+          visibility: el.style.getPropertyValue('visibility'),
+          priority: el.style.getPropertyPriority('visibility'),
+        });
+        el.style.setProperty('visibility', 'hidden', 'important');
+        hidden = true;
+      }
+    };
+    hide(document.body);
+    return hidden;
   }
 
   /** Scrolls to `y`, then waits for lazy images, animations and headers that slide in or out. */
