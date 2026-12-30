@@ -23,6 +23,11 @@ import { KINDS, kindIconSvg } from '../shared/kinds';
 import { componentTitle, type ElementKind } from '../shared/types';
 import { Candidate, CandidateFilters, findCandidates } from './candidates';
 import {
+  detectExportScroller,
+  exportPageRect,
+  scrollExportTo,
+} from './scroll-root';
+import {
   boxOf,
   buildSelectors,
   composedContains,
@@ -165,6 +170,8 @@ export class SelectMode {
   // ---------------------------------------------------------------- export
 
   private savedScroll: { x: number; y: number } | null = null;
+  private savedScrollerTop: number | null = null;
+  private exportScroller: HTMLElement | null = null;
   /** fixed/sticky chrome seen at the top (from scroll 0); kept hidden on every later tile */
   private pinnedChrome = new Set<HTMLElement>();
   private hiddenFixed: {
@@ -182,19 +189,17 @@ export class SelectMode {
     this.overlay.popover.close();
     this.overlay.setHidden(true);
     this.savedScroll = { x: window.scrollX, y: window.scrollY };
+    const { el, pageWidth, pageHeight } = await detectExportScroller();
+    this.exportScroller = el;
+    this.savedScrollerTop = el ? el.scrollTop : null;
     await this.scrollAndSettle(0, 500);
     this.catalogPinnedChrome();
     await this.applyExportChromeHiding();
 
     const items: ExportItem[] = [];
-    const rectOf = (el: Element) => {
-      const box = boxOf(el);
-      return {
-        x: box.left + window.scrollX,
-        y: box.top + window.scrollY,
-        w: box.width,
-        h: box.height,
-      };
+    const rectOf = (node: Element) => {
+      const r = exportPageRect(node, this.exportScroller);
+      return { x: r.x, y: r.y, w: r.w, h: r.h };
     };
     for (const view of this.sync?.components ?? []) {
       const el = querySelectors(view.selectors);
@@ -209,14 +214,12 @@ export class SelectMode {
       });
     }
 
-    const doc = document.documentElement;
-    const body = document.body;
     return {
-      width: Math.max(doc.scrollWidth, body?.scrollWidth ?? 0, window.innerWidth),
-      height: Math.max(doc.scrollHeight, body?.scrollHeight ?? 0, window.innerHeight),
+      width: pageWidth,
+      height: pageHeight,
       viewport: { w: window.innerWidth, h: window.innerHeight },
-      scrollX: window.scrollX,
-      scrollY: window.scrollY,
+      scrollX: this.exportScroller?.scrollLeft ?? window.scrollX,
+      scrollY: this.exportScroller?.scrollTop ?? window.scrollY,
       items,
     };
   }
@@ -225,7 +228,7 @@ export class SelectMode {
   async exportScroll(y: number): Promise<number> {
     await this.scrollAndSettle(y, 350);
     await this.applyExportChromeHiding();
-    return window.scrollY;
+    return this.exportScroller?.scrollTop ?? window.scrollY;
   }
 
   private async waitForPaint() {
@@ -338,10 +341,10 @@ export class SelectMode {
 
   /** Scrolls to `y`, then waits for lazy images, animations and headers that slide in or out. */
   private async scrollAndSettle(y: number, wait: number): Promise<number> {
-    window.scrollTo({ left: 0, top: y, behavior: 'instant' });
+    scrollExportTo(this.exportScroller, y);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await new Promise((resolve) => setTimeout(resolve, wait));
-    return window.scrollY;
+    return this.exportScroller?.scrollTop ?? window.scrollY;
   }
 
   exportRestore() {
@@ -351,11 +354,16 @@ export class SelectMode {
     }
     this.hiddenFixed = [];
     this.pinnedChrome.clear();
+    if (this.exportScroller && this.savedScrollerTop !== null) {
+      this.exportScroller.scrollTop = this.savedScrollerTop;
+    }
     if (this.savedScroll) {
       const { x, y } = this.savedScroll;
       window.scrollTo({ left: x, top: y, behavior: 'instant' });
     }
     this.savedScroll = null;
+    this.savedScrollerTop = null;
+    this.exportScroller = null;
     this.overlay.setHidden(false);
   }
 
