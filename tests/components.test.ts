@@ -97,6 +97,17 @@ describe('kinds', () => {
     expect(doc.components[area.id].kind).toBe('area');
   });
 
+  it('shows the variant after the name: "Card - Alert", "Content Area - Main - Wide"', () => {
+    const { add } = setup();
+    expect(componentTitle(add('Card', 'app-card'))).toBe('Card');
+    expect(componentTitle({ name: 'Card', kind: 'component', variant: 'Alert' })).toBe(
+      'Card - Alert',
+    );
+    expect(componentTitle({ name: 'Main', kind: 'area', variant: 'Wide' })).toBe(
+      'Content Area - Main - Wide',
+    );
+  });
+
   it('picking an element again can change its kind', () => {
     const { doc, add } = setup();
     const first = add('Main', 'main');

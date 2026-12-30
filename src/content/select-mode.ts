@@ -193,7 +193,13 @@ export class SelectMode {
       const el = querySelectors(view.selectors);
       if (!el || similarity(signatureOfElement(el), view.signature) < MIN_RESOLVE_SIMILARITY)
         continue;
-      items.push({ id: view.id, kind: view.kind, name: view.name, rect: rectOf(el) });
+      items.push({
+        id: view.id,
+        kind: view.kind,
+        name: view.name,
+        variant: view.variant,
+        rect: rectOf(el),
+      });
     }
 
     const doc = document.documentElement;
@@ -383,7 +389,7 @@ export class SelectMode {
           : index === this.focusIndex
             ? 'focus'
             : 'suggestion';
-      const title = s.variant ? `${s.name} (${s.variant})` : s.name;
+      const title = componentTitle(s);
       const box = this.boxFor(s.el, kind, `${title}?`);
       if (box) add({ ...box, icon: s.kind });
     });

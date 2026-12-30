@@ -85,9 +85,14 @@ export interface LearnedExample {
 
 // ---------------------------------------------------------------- shared helpers
 
-/** What a mark is called on screen: content areas are prefixed. */
-export const componentTitle = (c: { name: string; kind: ElementKind }) =>
-  c.kind === 'area' ? `Content Area - ${c.name}` : c.name;
+/**
+ * What a mark is called on screen: content areas are prefixed ("Content Area - Main") and a
+ * variant is appended ("Card - Alert").
+ */
+export const componentTitle = (c: { name: string; kind: ElementKind; variant?: string }) => {
+  const named = c.kind === 'area' ? `Content Area - ${c.name}` : c.name;
+  return c.variant ? `${named} - ${c.variant}` : named;
+};
 
 /** Normalizes a free-text name so "Product Card" and "product  card" count as one name. */
 export const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();

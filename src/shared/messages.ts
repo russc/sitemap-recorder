@@ -122,6 +122,7 @@ export interface ExportItem {
   id: string;
   kind: ElementKind;
   name: string;
+  variant?: string;
   rect: Rect;
 }
 

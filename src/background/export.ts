@@ -119,7 +119,7 @@ function drawMarks(
   }
 
   for (const item of visible) {
-    const text = componentTitle({ name: item.name, kind: item.kind });
+    const text = componentTitle(item);
     const w = Math.min(ctx.measureText(text).width + ICON_SIZE + 16, 340);
     const h = TAG_HEIGHT;
     const { x, y } = item.rect;

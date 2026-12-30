@@ -11,12 +11,12 @@ import type { ViewContext } from './context';
 // ---------------------------------------------------------------- suggestions
 
 function suggestionRow(item: SuggestionItem): string {
-  const detail = [item.tag, item.text ? `"${item.text}"` : ''].filter(Boolean).join(' ');
+  const detail = item.text ? `"${item.text}"` : '';
   return `
     <div class="item" data-highlight="${esc(item.id)}" style="border-left:4px solid ${KINDS[item.kind].color}">
       <div class="grow" title="${esc(detail)}">
         <span class="kind-chip" style="background:${KINDS[item.kind].color}" title="${KINDS[item.kind].label}">${kindIconSvg(item.kind, 12, '#fff')}</span>
-        <b>${esc(item.name)}</b>${item.variant ? ` <span class="pill">${esc(item.variant)}</span>` : ''}
+        <b>${esc(componentTitle(item))}</b>
         <span class="pill ${item.confidence === 'high' ? 'ok' : ''}">${item.confidence}</span>
         <span class="muted">${esc(detail)}</span>
       </div>
@@ -80,9 +80,7 @@ function componentRow(ctx: ViewContext, node: ComponentTreeNode, depth: number):
                       placeholder="Variant (e.g. Horizontal)">`
             : ''
         }
-        <div class="muted small">
-          &lt;${esc(c.tag)}&gt;${c.stale ? ' <span class="pill bad">not found on page</span>' : ''}
-        </div>
+        ${c.stale ? '<div class="muted small"><span class="pill bad">not found on page</span></div>' : ''}
         <select data-comp-parent="${esc(c.id)}" title="Inside">
           <option value="">Not inside anything</option>${holders}
         </select>
