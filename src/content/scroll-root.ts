@@ -88,6 +88,20 @@ function largestOverflowScroller(): HTMLElement | null {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const withTimeout = async <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
 async function measureIonPageHeight(
   host: IonContentHost,
   scrollEl: HTMLElement,
@@ -95,7 +109,7 @@ async function measureIonPageHeight(
   const fromScrollHeight = scrollEl.scrollHeight;
   if (typeof host.scrollToBottom === 'function') {
     try {
-      await host.scrollToBottom(0);
+      await withTimeout(host.scrollToBottom(0), 8000, undefined);
       await wait(280);
     } catch {
       /* ignore */
@@ -106,10 +120,11 @@ async function measureIonPageHeight(
   }
   const scrolled = scrollEl.scrollTop;
   const height = Math.max(fromScrollHeight, scrolled + scrollEl.clientHeight);
-  if (typeof host.scrollToTop === 'function') await host.scrollToTop(0);
-  else scrollEl.scrollTop = 0;
+  if (typeof host.scrollToTop === 'function') {
+    await withTimeout(host.scrollToTop(0), 8000, undefined);
+  } else scrollEl.scrollTop = 0;
   await wait(120);
-  return height;
+  return Math.min(height, 20000);
 }
 
 export interface ExportScrollContext {

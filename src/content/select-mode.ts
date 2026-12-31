@@ -202,6 +202,15 @@ export class SelectMode {
    * same layout; rects are measured after that chrome is hidden at scroll 0.
    */
   async exportPrepare(): Promise<ExportPrep> {
+    try {
+      return await this.prepareExport();
+    } catch (error) {
+      this.exportRestore();
+      throw error;
+    }
+  }
+
+  private async prepareExport(): Promise<ExportPrep> {
     this.overlay.popover.close();
     this.overlay.setHidden(true);
     this.savedScroll = { x: window.scrollX, y: window.scrollY };
@@ -257,7 +266,8 @@ export class SelectMode {
 
   /** Scrolls to `y`, hides header chrome, and waits for the page to settle. */
   async exportScroll(y: number): Promise<number> {
-    await this.scrollAndSettle(y, this.scrollCtx?.ionHost ? 450 : 350);
+    if (!this.scrollCtx) throw new Error('export scroll without prepare');
+    await this.scrollAndSettle(y, this.scrollCtx.ionHost ? 450 : 350);
     await this.applyExportChromeHiding();
     return exportScrollTop(this.scrollCtx);
   }
@@ -336,8 +346,22 @@ export class SelectMode {
     return new Set(this.hiddenFixed.map((h) => h.el));
   }
 
+  private isExportProtected(el: HTMLElement) {
+    const tag = el.localName;
+    return (
+      tag === 'html' ||
+      tag === 'body' ||
+      tag === 'ion-app' ||
+      tag === 'ion-content' ||
+      tag === 'ion-router-outlet' ||
+      tag === 'ion-page' ||
+      tag === 'ion-tabs' ||
+      el.classList.contains('ion-page')
+    );
+  }
+
   private hidePinnedElement(el: HTMLElement) {
-    if (this.hiddenSet().has(el)) return;
+    if (this.isExportProtected(el) || this.hiddenSet().has(el)) return;
     this.hiddenFixed.push({
       el,
       display: el.style.getPropertyValue('display'),
@@ -361,7 +385,7 @@ export class SelectMode {
     const already = this.hiddenSet();
     const candidates: HTMLElement[] = [];
     this.forEachElement((el) => {
-      if (already.has(el) || !this.isViewportTopBand(el)) return;
+      if (this.isExportProtected(el) || already.has(el) || !this.isViewportTopBand(el)) return;
       candidates.push(el);
     });
     const outer = candidates.filter(

@@ -104,10 +104,14 @@ export async function onClick(event: MouseEvent) {
 
     case 'canvas-export': {
       store.state.exporting = true;
-      void refresh();
-      const reply = await call({ type: 'panel:canvasExport' });
-      if (reply.export) {
-        toast(`Saved ${reply.export.cards} cards to Downloads/${reply.export.folder}.`);
+      render();
+      try {
+        const reply = await call({ type: 'panel:canvasExport' });
+        if (reply.export) {
+          toast(`Saved ${reply.export.cards} cards to Downloads/${reply.export.folder}.`);
+        }
+      } finally {
+        await refresh();
       }
       break;
     }
@@ -316,12 +320,16 @@ async function addPage(tabId: number, pageTitle: string) {
   };
 
   store.state!.exporting = true;
-  void refresh();
-  const reply = await call(msg);
-  if (reply.ok) {
-    if (reply.cardId) form.target = reply.cardId;
-    form.title = '';
-    toast('Added to the canvas.');
+  render();
+  try {
+    const reply = await call(msg);
+    if (reply.ok) {
+      if (reply.cardId) form.target = reply.cardId;
+      form.title = '';
+      toast('Added to the canvas.');
+    }
+  } finally {
+    await refresh();
   }
 }
 

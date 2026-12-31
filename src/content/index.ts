@@ -59,10 +59,16 @@ function main() {
         select.applySync(msg.sync);
         break;
       case 'exportPrepare':
-        void select.exportPrepare().then((prep) => sendResponse(prep));
+        void select.exportPrepare().then(
+          (prep) => sendResponse(prep),
+          () => sendResponse(undefined),
+        );
         return true;
       case 'exportScroll':
-        void select.exportScroll(msg.y).then((y) => sendResponse(y));
+        void select.exportScroll(msg.y).then(
+          (y) => sendResponse(y),
+          () => sendResponse(undefined),
+        );
         return true;
       case 'exportRestore':
         select.exportRestore();

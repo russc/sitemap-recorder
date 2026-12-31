@@ -132,7 +132,7 @@ A component is found again by its stored selectors (a CSS path that pierces shad
 - Adding a page works on the active tab of the focused window. The panel has to stay on that tab, and the screen is captured about twice a second, so a long page takes a few seconds.
 - Each canvas has its own cards and pictures. Switch canvases on the **Canvas** tab.
 - Fixed elements inside closed shadow roots, and content that loads only while scrolling after the first pass, may look different in the picture.
-- **Ionic / inner scroll:** pages that scroll inside `ion-content` (including tab apps with nested `ion-router-outlet` and pages in shadow DOM) are captured by scrolling the active `ion-content` and cropping the stitch to that scrollport; the bottom tab bar is hidden on each tile. Reload after install and enable **Force open shadow roots** if capture still misses the scroller.
+- **Ionic / inner scroll:** pages that scroll inside `ion-content` (including tab apps with nested `ion-router-outlet` and pages in shadow DOM) are captured by scrolling the active `ion-content` and cropping the stitch to that scrollport; the bottom tab bar is hidden on each tile. Reload after install and enable **Force open shadow roots** if capture still misses the scroller. If capture fails or times out, the extension restores scroll position and any chrome it hid; reload the page only if it still looks wrong.
 - Cross-origin iframes are not inspected or captured separately.
 - Closed shadow roots can only be seen after enabling **Force open shadow roots** in the settings (reload the page afterwards).
 - `file://`, `chrome://` pages and the Chrome Web Store cannot be used.

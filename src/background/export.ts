@@ -7,7 +7,7 @@
 import { getDoc } from './state';
 import { buildMarksJson, type NodeJson } from '../shared/export';
 import { KINDS, KIND_ORDER } from '../shared/kinds';
-import type { ExportItem, ExportPrep } from '../shared/messages';
+import type { ExportItem, ExportPrep, ToContentMsg } from '../shared/messages';
 import { broadcast, sendToTab } from './messaging';
 import { runtime } from './state';
 import { componentTitle, type ElementKind, type PageDoc } from '../shared/types';
@@ -17,9 +17,31 @@ const MIN_GAP_MS = 600;
 const MAX_SIDE = 16000;
 /** pages taller than this (CSS pixels) are cut off */
 const MAX_PAGE_HEIGHT = 20000;
+/** guard against hanging content-script prep (Ionic scroll measurement) */
+const EXPORT_PREP_TIMEOUT_MS = 90_000;
+const EXPORT_SCROLL_TIMEOUT_MS = 45_000;
+const MAX_CAPTURE_TILES = 50;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let lastCapture = 0;
+
+async function tabMessage<T>(tabId: number, msg: ToContentMsg, timeoutMs: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return (await Promise.race([
+      sendToTab(tabId, msg),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), timeoutMs);
+      }),
+    ])) as T | undefined;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function restoreCapturedTab(tabId: number) {
+  await tabMessage(tabId, { type: 'exportRestore' }, 5000);
+}
 
 async function captureTile(windowId: number): Promise<ImageBitmap> {
   const wait = MIN_GAP_MS - (Date.now() - lastCapture);
@@ -140,14 +162,21 @@ export async function capturePage(tab: chrome.tabs.Tab): Promise<PageCapture> {
   runtime.exporting = true;
   broadcast();
   try {
-    const prep = (await sendToTab(tabId, { type: 'exportPrepare' })) as ExportPrep | undefined;
-    if (!prep) throw new Error('The page did not answer. Reload it and try again.');
+    const prep = await tabMessage<ExportPrep>(tabId, { type: 'exportPrepare' }, EXPORT_PREP_TIMEOUT_MS);
+    if (!prep) {
+      throw new Error(
+        'Capture timed out or the page stopped responding. Reload the page and try again.',
+      );
+    }
 
     try {
       return await stitch(tab, prep, doc);
     } finally {
-      await sendToTab(tabId, { type: 'exportRestore' });
+      await restoreCapturedTab(tabId);
     }
+  } catch (error) {
+    await restoreCapturedTab(tabId);
+    throw error;
   } finally {
     runtime.exporting = false;
     broadcast();
@@ -159,20 +188,29 @@ async function stitch(tab: chrome.tabs.Tab, prep: ExportPrep, doc: PageDoc): Pro
   const fullVw = prep.viewport.w;
   const clip = prep.clip;
   const vw = clip?.w ?? prep.width;
-  const tileH = clip?.h ?? prep.viewport.h;
+  const tileH = Math.max(1, clip?.h ?? prep.viewport.h);
   const pageHeight = Math.min(prep.height, MAX_PAGE_HEIGHT);
 
   const tops: number[] = [];
   for (let y = 0; y < pageHeight; y += tileH)
     tops.push(Math.min(y, Math.max(0, pageHeight - tileH)));
   const unique = [...new Set(tops)];
+  if (unique.length > MAX_CAPTURE_TILES) {
+    throw new Error(
+      `Page is too tall to capture safely (${unique.length} tiles). Mark a shorter view or scroll a smaller section.`,
+    );
+  }
 
   const tiles: { y: number; bitmap: ImageBitmap }[] = [];
   for (let i = 0; i < unique.length; i++) {
-    const actual = (await sendToTab(tabId, {
-      type: 'exportScroll',
-      y: unique[i],
-    })) as number | undefined;
+    const actual = await tabMessage<number>(
+      tabId,
+      { type: 'exportScroll', y: unique[i] },
+      EXPORT_SCROLL_TIMEOUT_MS,
+    );
+    if (actual === undefined) {
+      throw new Error('Capture stalled while scrolling the page. Reload and try again.');
+    }
     await sleep(120);
     tiles.push({ y: actual ?? unique[i], bitmap: await captureTile(tab.windowId) });
   }
