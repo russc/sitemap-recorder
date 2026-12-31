@@ -1,4 +1,5 @@
 /** Click, change and hover handlers for the side panel (event delegation on #app). */
+import { parseComponentCatalog } from '../shared/catalog';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
 import { PanelTab, call, refresh, render, store, toast } from './store';
@@ -22,6 +23,7 @@ export async function onClick(event: MouseEvent) {
     'canvas-delete',
     'canvas-link',
     'tab',
+    'catalog-remove',
   ]);
   if (!noPageTab.has(act) && (!tab || !doc)) return;
 
@@ -70,6 +72,15 @@ export async function onClick(event: MouseEvent) {
         confirm('Forget the names learned on this site? Marked elements are kept.')
       ) {
         await call({ type: 'panel:resetLearned', origin: tab!.origin });
+      }
+      break;
+
+    case 'catalog-remove':
+      if (tab!.origin && confirm('Remove the imported component catalog for this site?')) {
+        const reply = await call({ type: 'panel:setCatalog', origin: tab!.origin, catalog: null });
+        if (reply.state) store.state = reply.state;
+        toast('Catalog removed.');
+        render();
       }
       break;
 
@@ -160,6 +171,39 @@ export async function onChange(event: Event) {
   const tab = state?.tab;
   const doc = state?.doc;
   if (!state || !tab) return;
+
+  if (
+    input instanceof HTMLInputElement &&
+    input.type === 'file' &&
+    input.hasAttribute('data-catalog-file')
+  ) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!tab.origin) {
+      toast('Open an http(s) page in the active tab first.');
+      return;
+    }
+    try {
+      const parsed = parseComponentCatalog(JSON.parse(await file.text()));
+      if (!parsed.ok) {
+        toast(parsed.error);
+        return;
+      }
+      const reply = await call({
+        type: 'panel:setCatalog',
+        origin: tab.origin,
+        catalog: parsed.catalog,
+      });
+      if (reply.state) store.state = reply.state;
+      toast(`Imported catalog (${parsed.catalog.blocks.length} components).`);
+      render();
+    } catch {
+      toast('Could not read that file as JSON.');
+    }
+    return;
+  }
+
   const data = input.dataset;
   const checked = input instanceof HTMLInputElement ? input.checked : false;
 

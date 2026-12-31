@@ -2,6 +2,7 @@
 import { componentList } from '../shared/doc';
 import { ContentSync, MAP_CHANGED, ToContentMsg } from '../shared/messages';
 import { originOf, pageKeyOf } from '../shared/page-key';
+import { catalogFor } from './catalog';
 import { learnedFor } from './learned';
 import { TabState, getDoc, persistDoc, runtime, tabStates } from './state';
 
@@ -31,6 +32,7 @@ export async function buildSync(state: TabState): Promise<ContentSync> {
       stale: c.stale,
     })),
     learned: learnedFor(state.origin),
+    catalog: catalogFor(state.origin),
   };
 }
 

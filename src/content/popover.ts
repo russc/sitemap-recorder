@@ -20,6 +20,9 @@ export interface PopoverOptions {
   kind: ElementKind;
   /** how many look-alike elements would get the same name */
   similarCount: number;
+  /** optional name hints (catalog + learned); input stays free text */
+  nameSuggestions?: string[];
+  catalogLoaded?: boolean;
   onSimilarHover: (on: boolean) => void;
   onSave: (result: PopoverResult) => void;
   onDelete?: () => void;
@@ -118,6 +121,15 @@ export class Popover {
 
     const input = this.input();
     if (!input.value) input.value = o.name;
+    const datalist = this.$<HTMLDataListElement>('datalist#name-suggestions');
+    datalist.innerHTML = '';
+    for (const name of o.nameSuggestions ?? []) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      datalist.append(opt);
+    }
+    const catalogHint = this.$<HTMLParagraphElement>('p.catalog-hint');
+    catalogHint.hidden = !o.catalogLoaded;
     input.onkeydown = (event) => this.onKey(event);
     input.onkeyup = (event) => event.stopPropagation();
 

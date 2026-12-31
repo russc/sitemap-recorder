@@ -1,0 +1,26 @@
+{
+  "blocks": [
+    {
+      "label": "Hero Banner",
+      "props": [
+        "heading",
+        "subheading",
+        "backgroundImage",
+        "ctaLabel",
+        "cta"
+      ]
+    },
+    {
+      "label": "Card Grid",
+      "props": ["title", "columns", "cards"]
+    },
+    {
+      "label": "Rich Text Section",
+      "props": ["content", "maxWidth", "centered"]
+    },
+    {
+      "label": "Button",
+      "props": ["variant", "size", "href", "target", "type", "disabled", "label"]
+    }
+  ]
+}

@@ -5,6 +5,7 @@
  */
 import { getDocRecord, putDocRecord } from '../shared/db';
 import { emptyDoc, normalizeDoc } from '../shared/doc';
+import type { ComponentCatalog } from '../shared/catalog';
 import { DEFAULT_SETTINGS, Settings, SuggestionItem } from '../shared/messages';
 import { pageKeyOf } from '../shared/page-key';
 import type { LearnedExample, PageDoc } from '../shared/types';
@@ -27,6 +28,8 @@ export const runtime = {
   settings: { ...DEFAULT_SETTINGS } as Settings,
   /** learned examples, one list per site */
   learned: {} as Record<string, LearnedExample[]>,
+  /** component name / property hints per origin */
+  catalogs: {} as Record<string, ComponentCatalog>,
   exporting: false,
 };
 
@@ -34,7 +37,7 @@ export const runtime = {
 
 export const ready = (async () => {
   const [local, session] = await Promise.all([
-    chrome.storage.local.get(['settings', 'learned']),
+    chrome.storage.local.get(['settings', 'learned', 'catalogs']),
     chrome.storage.session.get(['tabs']),
   ]);
   const saved = (local.settings as Partial<Settings>) ?? {};
@@ -43,6 +46,7 @@ export const ready = (async () => {
     minConfidence: saved.minConfidence ?? DEFAULT_SETTINGS.minConfidence,
   };
   runtime.learned = (local.learned as Record<string, LearnedExample[]>) ?? {};
+  runtime.catalogs = (local.catalogs as Record<string, ComponentCatalog>) ?? {};
   // data of earlier versions (site maps, design systems) is not used any more
   void chrome.storage.local.remove(['designSystem', 'sharedLearned']);
   for (const [id, state] of Object.entries((session.tabs as Record<string, TabState>) ?? {})) {
@@ -60,6 +64,7 @@ export function persistTabs() {
 
 export const saveSettings = () => chrome.storage.local.set({ settings: runtime.settings });
 export const saveLearned = () => chrome.storage.local.set({ learned: runtime.learned });
+export const saveCatalogs = () => chrome.storage.local.set({ catalogs: runtime.catalogs });
 
 /** The annotations of the page at `url`, loaded from IndexedDB or started empty. */
 export async function getDoc(url: string, title = ''): Promise<PageDoc> {

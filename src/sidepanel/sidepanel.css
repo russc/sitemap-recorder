@@ -142,6 +142,34 @@ label.row,
   margin-top: 6px;
 }
 
+/* file picker must not use [hidden]/display:none — Chrome won't open the dialog */
+label.catalog-file-btn {
+  position: relative;
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+  font: inherit;
+}
+
+label.catalog-file-btn:hover {
+  border-color: var(--accent);
+}
+
+.catalog-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+
 /* ---- header ---- */
 
 .top {

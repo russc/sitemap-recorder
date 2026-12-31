@@ -7,6 +7,9 @@
  */
 import { hash } from '../shared/hash';
 import { FLUSH_EVENT } from '../shared/hooks';
+import { blockForComponentName, componentLabels, propertyHintsFor } from '../shared/catalog';
+import { isCatalogPropertyName } from '../shared/catalog-nest';
+import { suggestMark } from '../shared/catalog-suggest';
 import { suggest } from '../shared/learning';
 import type {
   ComponentDraft,
@@ -458,13 +461,15 @@ export class SelectMode {
 
   private computeSuggestions() {
     const learned = this.sync?.learned ?? [];
+    const catalog = this.sync?.catalog ?? null;
     const minimum = this.sync?.settings.minConfidence ?? 'medium';
     this.suggestions = [];
     this.suggestionByEl.clear();
 
     for (const candidate of this.candidates) {
       if (this.resolvedIds.has(candidate.el)) continue;
-      const guess = suggest(learned, candidate.signature);
+      const parentComponentName = this.parentComponentNameFor(candidate.el);
+      const guess = suggestMark(learned, catalog, candidate.signature, { parentComponentName });
       if (!guess || guess.kind === 'area' || (minimum === 'high' && guess.confidence !== 'high'))
         continue;
       if (this.rejected.get(candidate.el)?.has(guess.name.toLowerCase())) continue;
@@ -871,21 +876,32 @@ export class SelectMode {
     const inside = this.innermostHolderAround(el);
     const defaultKind: ElementKind =
       guess?.kind ?? (inside && !preset ? 'property' : 'component');
-    this.showPopover(guess?.name ?? '', guess?.variant ?? '', defaultKind);
+    this.showPopover(guess?.name ?? '', guess?.variant ?? '', defaultKind, el);
   }
 
   private openEdit(id: string, el: Element) {
     this.target = { el, editId: id };
     void this.send({ type: 'mark:activate', id });
     const view = this.sync?.components.find((c) => c.id === id);
-    this.showPopover(view?.name ?? '', view?.variant ?? '', view?.kind ?? 'component');
+    this.showPopover(view?.name ?? '', view?.variant ?? '', view?.kind ?? 'component', el);
   }
 
-  private showPopover(name: string, variant: string, kind: ElementKind) {
+  private showPopover(name: string, variant: string, kind: ElementKind, el: Element) {
     const target = this.target!;
-    const el = target.el;
     const box = boxOf(el);
     const editing = target.editId !== undefined;
+    const catalog = this.sync?.catalog ?? null;
+    const parentName = this.parentComponentNameFor(el);
+    const fromLearned = suggest(this.sync?.learned ?? [], signatureOfElement(el))?.alternatives;
+    const nameSuggestions =
+      kind === 'property'
+        ? [
+            ...new Set([
+              ...propertyHintsFor(catalog, parentName),
+              ...(fromLearned ?? []),
+            ]),
+          ]
+        : [...new Set([...componentLabels(catalog), ...(fromLearned ?? [])])];
 
     this.overlay.popover.open({
       editing,
@@ -893,6 +909,8 @@ export class SelectMode {
       name,
       variant,
       kind,
+      nameSuggestions,
+      catalogLoaded: !!catalog?.blocks.length,
       similarCount: editing || kind === 'area' ? 0 : this.findSimilar(el).length,
       onSimilarHover: (on) => {
         this.previewSimilar = on;
@@ -960,6 +978,7 @@ export class SelectMode {
   // ---------------------------------------------------------------- drafts and similar elements
 
   private draftFor(el: Element, name: string, kind: ElementKind, variant = ''): ComponentDraft {
+    kind = this.resolveMarkKind(el, name, kind);
     const parent = kind === 'area' ? undefined : this.innermostHolderAround(el);
     // a property holds nothing, so it adopts nothing
     const adoptSet = new Set(
@@ -1026,6 +1045,28 @@ export class SelectMode {
       ids.push(id);
     }
     return ids.length ? ids : undefined;
+  }
+
+  /** Catalog props stay properties under their component, not nested component cards. */
+  private resolveMarkKind(el: Element, name: string, kind: ElementKind): ElementKind {
+    if (kind === 'area') return kind;
+    const catalog = this.sync?.catalog;
+    const parentName = this.parentComponentNameFor(el);
+    if (
+      catalog &&
+      parentName &&
+      blockForComponentName(catalog, parentName) &&
+      isCatalogPropertyName(catalog, parentName, name)
+    ) {
+      return 'property';
+    }
+    return kind;
+  }
+
+  private parentComponentNameFor(el: Element): string | undefined {
+    const id = this.innermostHolderAround(el);
+    if (!id) return undefined;
+    return this.sync?.components.find((c) => c.id === id)?.name;
   }
 
   /** The deepest grouping or component that contains `el` (a property holds nothing). */

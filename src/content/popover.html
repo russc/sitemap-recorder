@@ -3,7 +3,8 @@
 
   <div class="kinds" role="radiogroup" aria-label="What is it?"></div>
 
-  <input class="name" type="text" placeholder="Name, e.g. Product Card" />
+  <input class="name" type="text" placeholder="Name, e.g. Product Card" list="name-suggestions" />
+  <datalist id="name-suggestions"></datalist>
   <input class="variant" type="text" placeholder="Variant (optional), e.g. Horizontal" />
 
   <label class="similar" hidden>
@@ -16,6 +17,7 @@
     <button class="cancel" type="button">Cancel</button>
     <button class="save primary" type="button">Save</button>
   </div>
+  <p class="catalog-hint" hidden>Names from your catalog; you can still type anything.</p>
   <p class="pop-hint">
     Alt+1 / 2: component, property &middot; Enter: save &middot; Esc: cancel
   </p>

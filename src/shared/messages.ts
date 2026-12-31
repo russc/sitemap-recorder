@@ -2,6 +2,7 @@
  * Everything that travels between the three parts of the extension:
  * content script <-> service worker <-> side panel.
  */
+import type { ComponentCatalog } from './catalog';
 import type { CanvasListEntry, CanvasSummary } from './canvas';
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
@@ -50,6 +51,8 @@ export interface ContentSync {
   components: ComponentView[];
   /** examples to compute suggestions from */
   learned: LearnedExample[];
+  /** component / property name vocabulary for this origin */
+  catalog: ComponentCatalog | null;
 }
 
 /** A guess shown in the panel; the content script owns the element. */
@@ -156,6 +159,8 @@ export interface PanelState {
   activeCanvasId: string;
   canvases: CanvasListEntry[];
   canvas: CanvasSummary;
+  /** imported component catalog for the active tab's origin */
+  catalogStatus: { count: number; preview: string } | null;
 }
 
 export type PanelMsg =
@@ -169,6 +174,7 @@ export type PanelMsg =
   | { type: 'panel:setParent'; key: string; id: string; parentId: string | null }
   | { type: 'panel:createGrouping'; key: string }
   | { type: 'panel:resetLearned'; origin: string }
+  | { type: 'panel:setCatalog'; origin: string; catalog: ComponentCatalog | null }
   | { type: 'panel:suggestion'; tabId: number; action: 'accept' | 'reject'; ids: string[] }
   | { type: 'panel:highlight'; tabId: number; id: string | null; scroll?: boolean }
   | { type: 'panel:clear'; key: string }

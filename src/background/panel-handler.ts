@@ -9,7 +9,10 @@ import {
   setParent,
   setVariant,
 } from '../shared/doc';
+import { catalogSummary } from '../shared/catalog';
+import { applyCatalogNesting } from '../shared/catalog-nest';
 import { moveExample } from '../shared/learning';
+import { catalogFor, updateCatalog } from './catalog';
 import { PanelMsg, PanelReply, PanelState, Settings } from '../shared/messages';
 import { originOf, pageKeyOf } from '../shared/page-key';
 import { nameKey } from '../shared/types';
@@ -63,6 +66,7 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     doc: null,
     suggestions: [],
     exporting: runtime.exporting,
+    catalogStatus: catalogPanelStatus(origin),
     ...(await canvasPanelFields()),
   };
   if (!tab?.id || !tab.url || !origin || !/^https?:/.test(tab.url)) return base;
@@ -74,6 +78,13 @@ export async function panelState(tabId?: number): Promise<PanelState> {
     doc: await getDoc(tab.url, tab.title ?? ''),
     suggestions: state.suggestions,
   };
+}
+
+function catalogPanelStatus(origin: string | null): PanelState['catalogStatus'] {
+  if (!origin) return null;
+  const catalog = catalogFor(origin);
+  if (!catalog?.blocks.length) return null;
+  return catalogSummary(catalog);
 }
 
 async function canvasPanelFields() {
@@ -152,6 +163,7 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
           ),
         );
       }
+      applyCatalogNesting(doc, origin ? catalogFor(origin) : null);
       await afterMutation(doc.key);
       return ok();
     }
@@ -225,6 +237,14 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       await pushSyncAll();
       broadcast();
       return ok();
+
+    case 'panel:setCatalog': {
+      await updateCatalog(msg.origin, msg.catalog);
+      await pushSyncAll();
+      broadcast();
+      const tab = await activeTab();
+      return ok(tab?.id);
+    }
 
     case 'panel:suggestion':
       await sendToTab(msg.tabId, { type: 'suggestion', action: msg.action, ids: msg.ids });

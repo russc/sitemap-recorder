@@ -1,6 +1,7 @@
 /** Handles messages from the content script: page sync, picking components, suggestions. */
 import { moveExample, recordAccepted, recordRejected } from '../shared/learning';
 import type { ContentMsg, ContentReply } from '../shared/messages';
+import { applyCatalogNesting } from '../shared/catalog-nest';
 import {
   addComponent,
   deleteComponent,
@@ -10,6 +11,7 @@ import {
   setParent,
   setVariant,
 } from '../shared/doc';
+import { catalogFor } from './catalog';
 import { originOf, pageKeyOf } from '../shared/page-key';
 import { nameKey } from '../shared/types';
 import { updateLearned } from './learned';
@@ -71,6 +73,7 @@ export async function handleContent(
           );
         }
       }
+      applyCatalogNesting(doc, catalogFor(origin));
       await afterMutation(key);
       return { ids, sync: await buildSync(state) };
     }
@@ -112,6 +115,7 @@ export async function handleContent(
           ),
         );
       }
+      applyCatalogNesting(doc, catalogFor(origin));
       await afterMutation(key);
       return { sync: await buildSync(state) };
     }

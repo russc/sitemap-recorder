@@ -37,6 +37,23 @@ npm run build        # writes the extension to dist/
 
 Marks belong to the page's address (origin, path, and any query parameters that are not tracking parameters; a fragment only counts for `#/` routes). Opening the same page again shows the same marks. **Clear this page** removes them.
 
+### Component catalog (per site)
+
+On the **Settings** tab you can import a JSON file for the current site's origin. The file lists component **names** and **property** name hints; it does not change how marking works (you can still type any name). Suggestions and the naming box use the catalog as extra vocabulary—especially for properties inside a component that matches a catalog label. Learned names from your past marks still win when they match.
+
+Minimal shape:
+
+```json
+{
+  "blocks": [
+    { "label": "Hero Banner", "props": ["heading", "image", "cta"] },
+    { "label": "Product Card", "props": ["title", "price", "image"] }
+  ]
+}
+```
+
+`props` may also be an object (only its top-level keys are used), so exports from design tools with extra fields are fine. **Import catalog…** loads the file; **Remove catalog** clears it for that origin only. A sample file you can import is [`examples/component-catalog.example.json`](examples/component-catalog.example.json).
+
 ### Shortcuts
 
 | Shortcut      | Action                                                 |
@@ -136,7 +153,8 @@ npm run fixture       # serves test-fixture/ at http://localhost:4173
 
 ```
 src/shared/        data model and pure logic: types, kinds (colours, icons), page-key, doc (marks), signature,
-                   learning, export (marks as JSON), canvas (cards, snapshots, placement), db, messages
+                   learning, catalog (+ catalog-suggest), export (marks as JSON), canvas (cards, snapshots,
+                   placement), db, messages
 src/background/    service worker: state, messaging, export (capture, stitch, draw), canvas (adding pages,
                    canvas export), learned store, content/panel handlers
 src/viewer/        the canvas (canvas.html page and the script inlined in the exported HTML): data, canvas
