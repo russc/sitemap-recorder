@@ -99,13 +99,16 @@ export class Popover {
 
     // one button per kind, each in its colour with its icon
     const picker = this.$('.kinds');
-    for (const kind of KIND_ORDER) {
+    const kinds = o.editing && o.kind === 'area' ? KIND_ORDER : KIND_ORDER.filter((k) => k !== 'area');
+    for (const kind of kinds) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'kind';
       button.dataset.kind = kind;
       button.setAttribute('role', 'radio');
-      button.title = `${KINDS[kind].label} (Alt+${KIND_ORDER.indexOf(kind) + 1})`;
+      const shortcut = kinds.indexOf(kind) + 1;
+      button.title =
+        shortcut > 0 ? `${KINDS[kind].label} (Alt+${shortcut})` : KINDS[kind].label;
       button.innerHTML = `${kindIconSvg(kind, 18)}<span>${KINDS[kind].label}</span>`;
       button.onclick = () => this.setKind(kind);
       button.onkeydown = (event) => this.onKey(event);
@@ -150,15 +153,30 @@ export class Popover {
     }
     // a variant only makes sense for a component
     this.variantInput().hidden = kind !== 'component';
+    const similar = this.root!.querySelector('label.similar') as HTMLLabelElement | null;
+    if (similar) {
+      if (kind === 'area') {
+        similar.hidden = true;
+        const box = similar.querySelector('input');
+        if (box instanceof HTMLInputElement) box.checked = false;
+      } else similar.hidden = (this.options?.similarCount ?? 0) < 1;
+    }
   }
 
   private onKey(event: KeyboardEvent) {
     event.stopPropagation();
     // Alt+1/2/3 pick the kind (event.code: Alt+digit types other characters on a Mac)
+    const kinds =
+      this.options?.editing && this.options.kind === 'area'
+        ? KIND_ORDER
+        : KIND_ORDER.filter((k) => k !== 'area');
     const digit = /^Digit([1-3])$/.exec(event.code);
     if (event.altKey && digit) {
-      event.preventDefault();
-      this.setKind(KIND_ORDER[Number(digit[1]) - 1]);
+      const idx = Number(digit[1]) - 1;
+      if (kinds[idx]) {
+        event.preventDefault();
+        this.setKind(kinds[idx]);
+      }
       return;
     }
     if (event.key === 'Enter') {

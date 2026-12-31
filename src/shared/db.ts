@@ -201,7 +201,7 @@ export const listShotKeys = (): Promise<string[]> =>
 export async function deleteShotsForCanvas(canvasId: string): Promise<void> {
   const prefix = `${canvasId}|`;
   const keys = await listShotKeys();
-  await txAll(SHOTS, 'readwrite', (stores) => {
+  await txAll([SHOTS], 'readwrite', (stores) => {
     const s = stores[SHOTS]!;
     for (const key of keys) {
       if (key.startsWith(prefix)) s.delete(key);

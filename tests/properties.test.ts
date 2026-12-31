@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addComponent, emptyDoc } from '../src/shared/doc';
+import { addComponent, emptyDoc, insertGrouping } from '../src/shared/doc';
 import { buildMarksJson } from '../src/shared/export';
 import { KINDS, KIND_ORDER } from '../src/shared/kinds';
 import type { ExportItem } from '../src/shared/messages';
@@ -41,7 +41,9 @@ describe('kinds', () => {
 describe('export json', () => {
   it('is one tree of areas, components and properties with their rectangles', () => {
     const { doc, add } = setup();
-    const area = add('Main', 'main', 'area');
+    const areaResult = insertGrouping(doc, null, 'Main');
+    if (!areaResult.ok) throw new Error(areaResult.error);
+    const area = areaResult.component;
     const card = add('Card', 'main > .card', 'component', area.id, 'Horizontal');
     const title = add('Title', 'main > .card > h3', 'property', card.id);
     add('Footer note', 'footer p', 'property');

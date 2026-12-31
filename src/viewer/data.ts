@@ -1,6 +1,8 @@
 /** What the canvas shows, and where it gets it from. */
 import { ensureCanvasMeta, getCanvasRecord, getShot } from '../shared/db';
-import { Nav, PLATFORMS, PageVersion, cardList, emptyCanvas, shotKey } from '../shared/canvas';
+import { PageSnapshot, cardList, emptyCanvas, shotKey } from '../shared/canvas';
+
+export type ViewerShot = PageSnapshot & { image: string };
 
 export interface ViewerCard {
   id: string;
@@ -8,14 +10,12 @@ export interface ViewerCard {
   createdAt: number;
   x: number;
   y: number;
-  web?: PageVersion & { image: string };
-  mobile?: PageVersion & { image: string };
+  shots: ViewerShot[];
 }
 
 export interface ViewerData {
   title: string;
   exportedAt?: string;
-  nav: Nav;
   cards: ViewerCard[];
 }
 
@@ -39,25 +39,24 @@ export async function storedData(): Promise<ViewerData> {
   const canvas = (await getCanvasRecord(canvasId)) ?? emptyCanvas();
   const cards: ViewerCard[] = [];
   for (const card of cardList(canvas)) {
-    const row: ViewerCard = {
+    const shots: ViewerShot[] = [];
+    for (const shot of card.shots) {
+      const blob = await getShot(shotKey(canvasId, card.id, shot.id));
+      shots.push({
+        ...shot,
+        image: blob ? URL.createObjectURL(blob) : '',
+      });
+    }
+    cards.push({
       id: card.id,
       title: card.title,
       createdAt: card.createdAt,
       x: card.x,
       y: card.y,
-    };
-    for (const platform of PLATFORMS) {
-      const version = card[platform];
-      if (!version) continue;
-      const blob = await getShot(shotKey(canvasId, card.id, platform));
-      row[platform] = {
-        ...version,
-        image: blob ? URL.createObjectURL(blob) : '',
-      };
-    }
-    cards.push(row);
+      shots,
+    });
   }
-  return { title: canvas.title, nav: canvas.nav, cards };
+  return { title: canvas.title, cards };
 }
 
 export { embeddedData };

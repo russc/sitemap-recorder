@@ -2,7 +2,7 @@
  * Everything that travels between the three parts of the extension:
  * content script <-> service worker <-> side panel.
  */
-import type { CanvasListEntry, CanvasSummary, NavOp, NavPlace, Platform } from './canvas';
+import type { CanvasListEntry, CanvasSummary } from './canvas';
 import type { Confidence } from './signature';
 import type { Signature } from './signature';
 import type {
@@ -98,7 +98,8 @@ export type ContentMsg =
   | { type: 'component:update'; id: string; name: string; variant?: string; kind?: ElementKind }
   | { type: 'component:delete'; id: string }
   | { type: 'component:stale'; stale: string[]; fresh: string[] }
-  | { type: 'suggestions'; items: SuggestionItem[] };
+  | { type: 'suggestions'; items: SuggestionItem[] }
+  | { type: 'mark:activate'; id: string };
 
 export interface ContentReply {
   sync?: ContentSync;
@@ -113,7 +114,7 @@ export type ToContentMsg =
   | { type: 'sync'; sync: ContentSync }
   | { type: 'rescan' }
   | { type: 'suggestion'; action: 'accept' | 'reject'; ids: string[] }
-  | { type: 'highlight'; id: string | null }
+  | { type: 'highlight'; id: string | null; scroll?: boolean }
   | { type: 'exportPrepare' }
   | { type: 'exportScroll'; y: number }
   | { type: 'exportRestore' };
@@ -166,37 +167,26 @@ export type PanelMsg =
   | { type: 'panel:setVariant'; key: string; id: string; variant: string }
   | { type: 'panel:setKind'; key: string; id: string; kind: ElementKind }
   | { type: 'panel:setParent'; key: string; id: string; parentId: string | null }
+  | { type: 'panel:createGrouping'; key: string }
   | { type: 'panel:resetLearned'; origin: string }
   | { type: 'panel:suggestion'; tabId: number; action: 'accept' | 'reject'; ids: string[] }
-  | { type: 'panel:highlight'; tabId: number; id: string | null }
+  | { type: 'panel:highlight'; tabId: number; id: string | null; scroll?: boolean }
   | { type: 'panel:clear'; key: string }
   | { type: 'panel:rescan'; tabId: number }
-  /** capture the page with its marks and file it on a card's web or mobile side */
+  /** capture the page with its marks and append a snapshot to a card */
   | {
       type: 'panel:canvasAdd';
       tabId?: number;
-      platform: Platform;
-      /** an existing card, or the name of a new one */
       cardId?: string;
       newCard?: { title: string };
-      /** its place in the platform's navigation (left out: keep the one it has) */
-      place?: NavPlace;
-      /** replace a page that is already there (the panel asks first) */
-      replace?: boolean;
     }
   | {
       type: 'panel:canvasCard';
       id: string;
-      change:
-        | { title: string }
-        | { place: { platform: Platform; place: NavPlace | null } }
-        | { clearPlatform: Platform }
-        | { remove: true };
+      change: { title: string } | { removeShot: string } | { remove: true };
     }
   /** a card was dragged on the canvas */
   | { type: 'panel:canvasMove'; id: string; x: number; y: number }
-  /** edit the tabs of the web or the mobile navigation */
-  | { type: 'panel:nav'; platform: Platform; op: NavOp }
   | { type: 'panel:canvasTitle'; title: string }
   | { type: 'panel:canvasClear' }
   | { type: 'panel:canvasSelect'; id: string }
@@ -224,9 +214,11 @@ export interface PanelReply {
   confirm?: string;
   /** the card a page was filed on */
   cardId?: string;
+  shotId?: string;
   export?: CanvasExportResult;
 }
 
 export const MAP_CHANGED = 'event:mapChanged';
+export const MARK_ACTIVATED = 'event:markActivated' as const;
 
 export type { ComponentInstance };

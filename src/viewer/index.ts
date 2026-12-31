@@ -1,18 +1,8 @@
-/** The canvas: a whiteboard of cards, each a web page and a mobile page, placed freely. */
-import {
-  GEOMETRY as G,
-  PLATFORMS,
-  PLATFORM_LABEL,
-  Platform,
-  boundsOf,
-  cardSize,
-  navLabel,
-  slotHeight,
-  slotWidth,
-} from '../shared/canvas';
+/** The canvas: a whiteboard of cards, each holding one or more page snapshots. */
+import { GEOMETRY as G, boundsOf, cardSize, pictureHeight } from '../shared/canvas';
 import { MAP_CHANGED } from '../shared/messages';
 import { Canvas } from './canvas';
-import { ViewerCard, ViewerData, embeddedData, storedData } from './data';
+import { ViewerCard, ViewerData, ViewerShot, embeddedData, storedData } from './data';
 import { el, hostOf } from './dom';
 import { cardHash, cardIdFromHash, cardUrl, copyText } from './link';
 import { openLightbox } from './lightbox';
@@ -29,44 +19,38 @@ interface Context {
 /** Keeps the dragged card above the others. */
 let top = 1;
 
-function slotView(ctx: Context, card: ViewerCard, platform: Platform): HTMLElement {
-  const version = card[platform];
-  const place = version && navLabel(ctx.data.nav, platform, version.place);
+function shotView(ctx: Context, card: ViewerCard, shot: ViewerShot): HTMLElement {
+  const subtitle = shot.title.trim() || hostOf(shot.url);
   const label = el(
     'div',
-    { class: 'slot-label', title: version?.url ?? '' },
-    el('strong', {}, PLATFORM_LABEL[platform]),
-    version ? el('span', { class: place ? 'place' : '' }, place ?? hostOf(version.url)) : null,
+    { class: 'shot-label', title: shot.url },
+    el('span', {}, subtitle),
   );
   let body: HTMLElement;
-  if (version && version.image) {
+  if (shot.image) {
     body = el('button', {
       class: 'shot',
       type: 'button',
-      'aria-label': `Open the ${PLATFORM_LABEL[platform].toLowerCase()} page of ${card.title}`,
-      style: `height: ${slotHeight(card, platform)}px`,
+      'aria-label': `Open ${subtitle} on ${card.title}`,
+      style: `height: ${pictureHeight(shot)}px`,
     });
-    body.append(el('img', { src: version.image, alt: '', draggable: 'false' }));
+    body.append(el('img', { src: shot.image, alt: '', draggable: 'false' }));
     body.addEventListener('click', () => {
       if (ctx.canvas.dragged) return;
-      openLightbox(card, platform, version, place);
+      openLightbox(card, shot);
     });
   } else {
     body = el(
       'div',
       { class: 'empty', style: `height: ${G.emptyHeight}px` },
-      el(
-        'p',
-        {},
-        version ? 'Picture missing' : `No ${PLATFORM_LABEL[platform].toLowerCase()} page`,
-      ),
+      el('p', {}, 'Picture missing'),
     );
   }
   return el(
     'div',
     {
-      class: `slot ${platform}${version ? '' : ' is-empty'}`,
-      style: `width: ${slotWidth(platform)}px`,
+      class: 'shot-block',
+      style: `width:${G.contentWidth}px;flex:0 0 ${G.contentWidth}px`,
     },
     label,
     body,
@@ -77,7 +61,6 @@ function slotView(ctx: Context, card: ViewerCard, platform: Platform): HTMLEleme
 function makeDraggable(ctx: Context, view: HTMLElement, card: ViewerCard) {
   view.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
-    // the card handles the press, so the canvas behind it does not start to pan
     event.stopPropagation();
     const start = { x: event.clientX, y: event.clientY, cardX: card.x, cardY: card.y };
     let moved = false;
@@ -102,7 +85,6 @@ function makeDraggable(ctx: Context, view: HTMLElement, card: ViewerCard) {
       window.removeEventListener('pointercancel', end);
       view.classList.remove('lifted');
       if (!moved) return;
-      // the click that follows a drop must not open a picture
       ctx.canvas.dragged = true;
       setTimeout(() => (ctx.canvas.dragged = false), 0);
       void chrome.runtime.sendMessage({
@@ -118,10 +100,22 @@ function makeDraggable(ctx: Context, view: HTMLElement, card: ViewerCard) {
   });
 }
 
+function cardForSize(card: ViewerCard) {
+  return {
+    id: card.id,
+    title: card.title,
+    createdAt: card.createdAt,
+    x: card.x,
+    y: card.y,
+    shots: card.shots,
+  };
+}
+
 function render(ctx: Context, world: HTMLElement) {
   world.replaceChildren();
   for (const card of ctx.data.cards) {
-    const { w, h } = cardSize(card);
+    const sized = cardForSize(card);
+    const { w, h } = cardSize(sized);
     const link = el('button', {
       class: 'card-link',
       type: 'button',
@@ -140,6 +134,16 @@ function render(ctx: Context, world: HTMLElement) {
       });
       history.replaceState(null, '', cardHash(card.id));
     });
+    const shotsBody =
+      card.shots.length > 0
+        ? card.shots.map((s) => shotView(ctx, card, s))
+        : [
+            el(
+              'div',
+              { class: 'empty', style: `height: ${G.emptyHeight}px` },
+              el('p', {}, 'No pages yet'),
+            ),
+          ];
     const view = el(
       'section',
       {
@@ -154,7 +158,17 @@ function render(ctx: Context, world: HTMLElement) {
         el('h2', { title: card.title }, card.title),
         link,
       ),
-      el('div', { class: 'slots' }, ...PLATFORMS.map((p) => slotView(ctx, card, p))),
+      el(
+        'div',
+        {
+          class: 'shots',
+          style:
+            card.shots.length > 0
+              ? `display:flex;flex-direction:row;flex-wrap:nowrap;gap:${G.shotGap}px;align-items:flex-start`
+              : '',
+        },
+        ...shotsBody,
+      ),
     );
     if (ctx.editable) makeDraggable(ctx, view, card);
     world.append(view);
@@ -173,8 +187,20 @@ async function main() {
   const canvas = new Canvas(stage, world);
   canvas.onChange = (v) => (zoomLabel.textContent = `${Math.round(v.k * 100)}%`);
 
-  let data: ViewerData = { title: '', nav: { web: [], mobile: [] }, cards: [] };
-  const fit = () => canvas.fit(boundsOf(data.cards));
+  let data: ViewerData = { title: '', cards: [] };
+  const fit = () =>
+    canvas.fit(
+      boundsOf(
+        data.cards.map((c) => ({
+          id: c.id,
+          title: c.title,
+          createdAt: c.createdAt,
+          x: c.x,
+          y: c.y,
+          shots: c.shots,
+        })),
+      ),
+    );
   const button = (label: string, text: string, action: () => void) => {
     const b = el('button', { type: 'button', 'aria-label': label, title: label }, text);
     b.addEventListener('click', action);
@@ -224,7 +250,7 @@ async function main() {
   const showLinked = () => {
     const card = linkedCard();
     if (!card) return false;
-    const { w, h } = cardSize(card);
+    const { w, h } = cardSize(cardForSize(card));
     canvas.fit({ x: card.x, y: card.y, w, h });
     return true;
   };
@@ -251,7 +277,6 @@ async function main() {
 
   if (embedded) return show(embedded);
 
-  // the extension's own page: follow the canvas as it changes
   show(await storedData());
   let timer: number | undefined;
   chrome.runtime?.onMessage.addListener((message) => {

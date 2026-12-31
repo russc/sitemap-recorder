@@ -2,9 +2,8 @@
 import { KINDS } from '../shared/kinds';
 import { kindIconSvg } from '../shared/kinds';
 import type { NodeJson } from '../shared/export';
-import { PLATFORM_LABEL, Platform } from '../shared/canvas';
 import { componentTitle } from '../shared/types';
-import type { ViewerCard, ViewerVersion } from './data';
+import type { ViewerCard, ViewerShot } from './data';
 import { el, hostOf, svgIcon } from './dom';
 
 const countMarks = (marks: NodeJson[]): number =>
@@ -30,12 +29,7 @@ function markList(marks: NodeJson[]): HTMLElement {
   return list;
 }
 
-export function openLightbox(
-  card: ViewerCard,
-  platform: Platform,
-  version: ViewerVersion,
-  place?: string,
-) {
+export function openLightbox(card: ViewerCard, version: ViewerShot) {
   const previouslyFocused = document.activeElement as HTMLElement | null;
 
   const close = () => {
@@ -53,10 +47,10 @@ export function openLightbox(
   const closeButton = el('button', { class: 'close', type: 'button', 'aria-label': 'Close' }, '×');
   closeButton.addEventListener('click', close);
 
+  const label = version.title.trim() || hostOf(version.url);
   const picture = el('img', {
     src: version.image,
-    alt: `${card.title} (${PLATFORM_LABEL[platform]})`,
-    // the page's own CSS width, so the marks are as legible as on the page
+    alt: label,
     style: `width: ${version.width}px`,
   });
 
@@ -76,14 +70,7 @@ export function openLightbox(
       { class: 'lb-side' },
       closeButton,
       el('h2', {}, card.title),
-      el('p', { class: 'meta' }, `${PLATFORM_LABEL[platform]} · `, link),
-      place
-        ? el(
-            'p',
-            { class: 'place' },
-            `In the ${PLATFORM_LABEL[platform].toLowerCase()} navigation: ${place}`,
-          )
-        : null,
+      el('p', { class: 'meta' }, link),
       el('p', { class: 'meta' }, version.title || version.url),
       el('p', { class: 'meta' }, `Captured ${new Date(version.capturedAt).toLocaleString()}`),
       el('h3', {}, `Marks (${total})`),

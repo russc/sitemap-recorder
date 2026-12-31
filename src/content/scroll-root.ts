@@ -24,6 +24,18 @@ const visibleArea = (el: Element) => {
   return w * h;
 };
 
+/** Light DOM and open shadow roots (ion-router-outlet stacks pages in shadow). */
+export function forEachElementDeep(root: ParentNode, fn: (el: HTMLElement) => void) {
+  const walk = (node: ParentNode) => {
+    if (node instanceof HTMLElement) {
+      fn(node);
+      if (node.shadowRoot) walk(node.shadowRoot);
+    }
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+}
+
 async function ionScrollElement(ion: Element): Promise<HTMLElement | null> {
   const host = ion as IonContentHost;
   if (typeof host.getScrollElement === 'function') {
@@ -42,15 +54,23 @@ async function ionScrollElement(ion: Element): Promise<HTMLElement | null> {
   );
 }
 
+/** Ionic keeps off-screen tab/page copies in the DOM; only capture the visible page. */
+function ionContentIsActive(ion: Element): boolean {
+  if (visibleArea(ion) < 80) return false;
+  const s = getComputedStyle(ion);
+  if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+
+  const page = ion.closest('ion-page,.ion-page');
+  if (!page || !(page instanceof HTMLElement)) return true;
+  if (page.getAttribute('aria-hidden') === 'true') return false;
+  if (page.classList.contains('ion-page-hidden')) return false;
+  const ps = getComputedStyle(page);
+  if (ps.display === 'none' || ps.visibility === 'hidden') return false;
+  return visibleArea(page) >= 80;
+}
+
 function walkScrollables(fn: (el: HTMLElement) => void) {
-  const walk = (root: ParentNode) => {
-    if (root instanceof HTMLElement) {
-      fn(root);
-      if (root.shadowRoot) walk(root.shadowRoot);
-    }
-    for (const child of root.children) walk(child);
-  };
-  walk(document.documentElement);
+  forEachElementDeep(document.documentElement, fn);
 }
 
 function largestOverflowScroller(): HTMLElement | null {
@@ -108,6 +128,31 @@ const emptyContext = (pageWidth: number, pageHeight: number): ExportScrollContex
   pageHeight,
 });
 
+async function bestIonContent(): Promise<{
+  host: IonContentHost;
+  scrollEl: HTMLElement;
+  score: number;
+} | null> {
+  const hosts: IonContentHost[] = [];
+  forEachElementDeep(document.documentElement, (el) => {
+    if (el.localName === 'ion-content') hosts.push(el as IonContentHost);
+  });
+
+  let best: { host: IonContentHost; scrollEl: HTMLElement; score: number } | null = null;
+  for (const host of hosts) {
+    if (!ionContentIsActive(host)) continue;
+    const scrollEl = await ionScrollElement(host);
+    if (!scrollEl) continue;
+    const extra = scrollEl.scrollHeight - scrollEl.clientHeight;
+    if (extra <= 2) continue;
+    const inTabs = host.closest('ion-tabs,.tabs-inner') ? 4000 : 0;
+    const score = visibleArea(host) + extra + inTabs;
+    if (best && score <= best.score) continue;
+    best = { host, scrollEl, score };
+  }
+  return best;
+}
+
 /** Picks window or an inner scroller (visible ion-content first) for full-page capture. */
 export async function detectExportScroller(): Promise<ExportScrollContext> {
   const doc = document.documentElement;
@@ -115,22 +160,11 @@ export async function detectExportScroller(): Promise<ExportScrollContext> {
   const docH = Math.max(doc.scrollHeight, body?.scrollHeight ?? 0, window.innerHeight);
   const docW = Math.max(doc.scrollWidth, body?.scrollWidth ?? 0, window.innerWidth);
   const docScrolls = docH > window.innerHeight + 2;
+  const ionShell = isIonicShell();
 
-  let ionHost: IonContentHost | null = null;
-  let ionScroll: HTMLElement | null = null;
-  let bestScore = 0;
-
-  for (const ion of document.querySelectorAll('ion-content')) {
-    const scrollEl = await ionScrollElement(ion);
-    if (!scrollEl) continue;
-    const extra = scrollEl.scrollHeight - scrollEl.clientHeight;
-    if (extra <= 2) continue;
-    const score = visibleArea(ion) + extra;
-    if (score <= bestScore) continue;
-    bestScore = score;
-    ionHost = ion as IonContentHost;
-    ionScroll = scrollEl;
-  }
+  const ion = await bestIonContent();
+  const ionHost = ion?.host ?? null;
+  const ionScroll = ion?.scrollEl ?? null;
 
   const overflow = largestOverflowScroller();
   const inner = ionScroll ?? overflow;
@@ -142,7 +176,11 @@ export async function detectExportScroller(): Promise<ExportScrollContext> {
 
   const innerExtra = inner.scrollHeight - inner.clientHeight;
   const useInner =
-    innerExtra > 2 && (!docScrolls || inner.scrollHeight > docH + 40 || (ionScroll && innerExtra > 40));
+    innerExtra > 2 &&
+    (!docScrolls ||
+      inner.scrollHeight > docH + 40 ||
+      (ionShell && !!ionScroll) ||
+      (ionScroll && innerExtra > 40));
 
   if (!useInner) {
     return emptyContext(docW, docH);
@@ -152,28 +190,48 @@ export async function detectExportScroller(): Promise<ExportScrollContext> {
     ? await measureIonPageHeight(host, inner)
     : Math.max(inner.scrollHeight, window.innerHeight);
 
-  const port = (host ?? inner).getBoundingClientRect();
-  const portW = Math.max(1, Math.min(port.width, window.innerWidth - Math.max(0, port.left)));
+  const port = scrollClipPort({ scrollEl: inner, ionHost: host, pageWidth: 0, pageHeight });
 
   return {
     scrollEl: inner,
     ionHost: host,
-    pageWidth: Math.max(inner.scrollWidth, inner.clientWidth, portW),
+    pageWidth: Math.max(inner.scrollWidth, inner.clientWidth, port.w),
     pageHeight,
   };
+}
+
+function clampViewportRect(r: DOMRectReadOnly) {
+  const x = Math.max(0, r.left);
+  const y = Math.max(0, r.top);
+  const right = Math.min(window.innerWidth, r.right);
+  const bottom = Math.min(window.innerHeight, r.bottom);
+  const w = Math.max(1, right - x);
+  const h = Math.max(1, bottom - y);
+  return { x, y, w, h };
+}
+
+/** ion-content viewport; when nested in ion-tabs, clamp to `.tabs-inner`. */
+function scrollClipPort(ctx: ExportScrollContext) {
+  let port = (ctx.ionHost ?? ctx.scrollEl)!.getBoundingClientRect();
+  const tabs = ctx.ionHost?.closest('ion-tabs');
+  const tabsInner = tabs?.querySelector('.tabs-inner');
+  if (tabsInner instanceof HTMLElement) {
+    const inner = tabsInner.getBoundingClientRect();
+    const left = Math.max(port.left, inner.left);
+    const top = Math.max(port.top, inner.top);
+    const right = Math.min(port.right, inner.right);
+    const bottom = Math.min(port.bottom, inner.bottom);
+    if (right > left && bottom > top) {
+      port = new DOMRect(left, top, right - left, bottom - top);
+    }
+  }
+  return clampViewportRect(port);
 }
 
 /** Visible scrollport in viewport CSS pixels (crop captures here when the document does not scroll). */
 export function exportScrollClip(ctx: ExportScrollContext | null) {
   if (!ctx?.scrollEl) return null;
-  const port = (ctx.ionHost ?? ctx.scrollEl).getBoundingClientRect();
-  const x = Math.max(0, port.left);
-  const y = Math.max(0, port.top);
-  const right = Math.min(window.innerWidth, port.right);
-  const bottom = Math.min(window.innerHeight, port.bottom);
-  const w = Math.max(1, right - x);
-  const h = Math.max(1, bottom - y);
-  return { x, y, w, h };
+  return scrollClipPort(ctx);
 }
 
 export async function scrollExportTo(ctx: ExportScrollContext | null, y: number): Promise<number> {
@@ -183,7 +241,7 @@ export async function scrollExportTo(ctx: ExportScrollContext | null, y: number)
   if (host && typeof host.scrollToPoint === 'function') {
     try {
       await host.scrollToPoint(0, y, 0);
-      await wait(50);
+      await wait(80);
     } catch {
       if (scrollEl) scrollEl.scrollTop = y;
     }
@@ -198,7 +256,7 @@ export async function scrollExportTo(ctx: ExportScrollContext | null, y: number)
 
   if (scrollEl) {
     const max = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-    return Math.min(Math.max(0, y), max);
+    return Math.min(scrollEl.scrollTop, max);
   }
   return window.scrollY;
 }

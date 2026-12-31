@@ -29,6 +29,7 @@ import {
   exportPageRectUnion,
   exportScrollClip,
   exportScrollTop,
+  forEachElementDeep,
   isIonicShell,
   scrollExportTo,
 } from './scroll-root';
@@ -166,10 +167,16 @@ export class SelectMode {
     this.scheduleScan(0);
   }
 
-  highlight(id: string | null) {
+  highlight(id: string | null, scroll = false) {
     this.highlightId = id;
-    const el = id ? (this.resolved.get(id) ?? this.suggestions.find((s) => s.id === id)?.el) : null;
-    el?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    if (scroll && id) {
+      const view = this.sync?.components.find((c) => c.id === id);
+      let el = this.resolved.get(id) ?? this.suggestions.find((s) => s.id === id)?.el;
+      if (!el && view?.kind === 'area') {
+        el = this.outlineElements(view)[0];
+      }
+      el?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    }
     this.schedule();
   }
 
@@ -204,19 +211,32 @@ export class SelectMode {
     const items: ExportItem[] = [];
     const views = this.sync?.components ?? [];
     for (const view of views) {
+      if (view.kind === 'area') {
+        const outline = exportPageRectUnion(this.outlineElements(view), this.scrollCtx);
+        if (outline.w < 2 || outline.h < 2) continue;
+        let rect = { x: outline.x, y: outline.y, w: outline.w, h: outline.h };
+        const pad = SelectMode.GROUPING_OUTLINE_PAD;
+        rect = { x: rect.x - pad, y: rect.y - pad, w: rect.w + pad * 2, h: rect.h + pad * 2 };
+        items.push({
+          id: view.id,
+          kind: view.kind,
+          name: view.name,
+          variant: view.variant,
+          rect,
+        });
+        continue;
+      }
       const el = querySelectors(view.selectors);
       if (!el || similarity(signatureOfElement(el), view.signature) < MIN_RESOLVE_SIMILARITY)
         continue;
-      const outline =
-        view.kind === 'area'
-          ? exportPageRectUnion(this.outlineElements(view), this.scrollCtx)
-          : exportPageRect(el, this.scrollCtx);
+      const outline = exportPageRect(el, this.scrollCtx);
+      const rect = { x: outline.x, y: outline.y, w: outline.w, h: outline.h };
       items.push({
         id: view.id,
         kind: view.kind,
         name: view.name,
         variant: view.variant,
-        rect: { x: outline.x, y: outline.y, w: outline.w, h: outline.h },
+        rect,
       });
     }
 
@@ -300,12 +320,12 @@ export class SelectMode {
   /** Ionic shell: hide tab bar / header chrome only (avoid blanking ion-content). */
   private hideIonicChrome(): boolean {
     let hidden = false;
-    for (const el of document.querySelectorAll('ion-header, ion-footer, ion-tab-bar')) {
-      if (el instanceof HTMLElement) {
-        this.hidePinnedElement(el);
-        hidden = true;
-      }
-    }
+    forEachElementDeep(document.documentElement, (el) => {
+      const tag = el.localName;
+      if (tag !== 'ion-header' && tag !== 'ion-footer' && tag !== 'ion-tab-bar') return;
+      this.hidePinnedElement(el);
+      hidden = true;
+    });
     return hidden;
   }
 
@@ -420,6 +440,8 @@ export class SelectMode {
     const fresh: string[] = [];
 
     for (const view of this.sync?.components ?? []) {
+      const css = view.selectors.find((s) => s.type === 'css')?.value;
+      if (view.kind === 'area' && css?.startsWith('sitemap-grouping:')) continue;
       const el = querySelectors(view.selectors);
       const matches =
         !!el && similarity(signatureOfElement(el), view.signature) >= MIN_RESOLVE_SIMILARITY;
@@ -443,7 +465,8 @@ export class SelectMode {
     for (const candidate of this.candidates) {
       if (this.resolvedIds.has(candidate.el)) continue;
       const guess = suggest(learned, candidate.signature);
-      if (!guess || (minimum === 'high' && guess.confidence !== 'high')) continue;
+      if (!guess || guess.kind === 'area' || (minimum === 'high' && guess.confidence !== 'high'))
+        continue;
       if (this.rejected.get(candidate.el)?.has(guess.name.toLowerCase())) continue;
       const item: Suggested = {
         id: 'sg' + hash(cssPath(candidate.el)),
@@ -507,8 +530,8 @@ export class SelectMode {
   /** Elements whose boxes form a grouping outline (self, nested marks, DOM-contained marks). */
   private outlineElements(view: { id: string; kind: ElementKind }): Element[] {
     const primary = this.resolved.get(view.id);
-    if (!primary || view.kind !== 'area') return primary ? [primary] : [];
-    const els: Element[] = [primary];
+    if (view.kind !== 'area') return primary ? [primary] : [];
+    const els: Element[] = primary ? [primary] : [];
     const seen = new Set<string>([view.id]);
     const push = (id: string) => {
       if (seen.has(id)) return;
@@ -518,15 +541,19 @@ export class SelectMode {
       els.push(el);
     };
     for (const id of this.nestedUnderGrouping(view.id)) push(id);
-    for (const [id, inner] of this.resolved) {
-      if (seen.has(id)) continue;
-      if (!composedContains(primary, inner)) continue;
-      const kind = this.sync?.components.find((c) => c.id === id)?.kind;
-      if (kind === 'property') continue;
-      push(id);
+    if (primary) {
+      for (const [id, inner] of this.resolved) {
+        if (seen.has(id)) continue;
+        if (!composedContains(primary, inner)) continue;
+        const kind = this.sync?.components.find((c) => c.id === id)?.kind;
+        if (kind === 'property' || kind === 'area') continue;
+        push(id);
+      }
     }
     return els;
   }
+
+  private static readonly GROUPING_OUTLINE_PAD = 6;
 
   private boxForGrouping(
     view: { id: string; kind: ElementKind; name: string; variant?: string },
@@ -536,13 +563,17 @@ export class SelectMode {
       view.kind === 'area' ? this.outlineElements(view) : [this.resolved.get(view.id)!].filter(Boolean);
     const union = unionBoxOf(els);
     if (!union || union.width < 2 || union.height < 2) return null;
-    if (union.bottom < 0 || union.right < 0 || union.top > window.innerHeight || union.left > window.innerWidth)
-      return null;
+    const pad = view.kind === 'area' ? SelectMode.GROUPING_OUTLINE_PAD : 0;
+    const x = union.left - pad;
+    const y = union.top - pad;
+    const w = union.width + pad * 2;
+    const h = union.height + pad * 2;
+    if (y + h < 0 || x + w < 0 || y > window.innerHeight || x > window.innerWidth) return null;
     return {
-      x: union.left,
-      y: union.top,
-      w: union.width,
-      h: union.height,
+      x,
+      y,
+      w,
+      h,
       kind,
       label: componentTitle(view),
     };
@@ -562,18 +593,20 @@ export class SelectMode {
     const boxes: Box[] = [];
     const add = (box: Box | null) => box && boxes.push(box);
 
-    const views = (this.sync?.components ?? []).filter((v) => this.resolved.has(v.id));
-    for (const kind of ['area', 'component', 'property'] as ElementKind[]) {
+    const views = this.sync?.components ?? [];
+    for (const kind of ['component', 'property', 'area'] as ElementKind[]) {
       for (const view of views.filter((v) => v.kind === kind)) {
+        if (kind !== 'area' && !this.resolved.has(view.id)) continue;
         const box = this.boxForGrouping(view, view.id === this.highlightId ? 'highlight' : kind);
         if (box) add({ ...box, icon: kind });
       }
     }
+    const hoveredSuggestion = this.hovered ? this.suggestionFor(this.hovered) : undefined;
     this.suggestions.forEach((s, index) => {
       const kind =
         s.id === this.highlightId
           ? 'highlight'
-          : index === this.focusIndex
+          : index === this.focusIndex || hoveredSuggestion === s
             ? 'focus'
             : 'suggestion';
       const title = componentTitle(s);
@@ -586,7 +619,7 @@ export class SelectMode {
       for (const el of this.findSimilar(current)) add(this.boxFor(el, 'similar'));
     }
     if (current) add(this.boxFor(current, 'hover', 'Selected'));
-    else if (this.hovered)
+    else if (this.hovered && !hoveredSuggestion)
       add(this.boxFor(this.hovered, 'hover', this.describeHover(this.hovered)));
 
     this.overlay.draw(boxes);
@@ -597,8 +630,8 @@ export class SelectMode {
     const id = this.resolvedIds.get(el);
     const view = id ? this.sync?.components.find((c) => c.id === id) : undefined;
     if (view) return componentTitle(view);
-    const suggestion = this.suggestionByEl.get(el);
-    if (suggestion) return `Accept "${suggestion.name}"`;
+    const suggestion = this.suggestionFor(el);
+    if (suggestion) return `Click: accept "${suggestion.name}" · right-click: reject`;
     return crumbLabel(el);
   }
 
@@ -613,7 +646,7 @@ export class SelectMode {
       .join(' &middot; ');
     const keys = `Click any element and say what it is &middot; &uarr;/&darr;: larger/smaller${
       suggested
-        ? '<br>Tab: review suggestions &middot; Enter: accept &middot; Backspace: reject'
+        ? '<br>On a suggestion: click accept &middot; right-click reject &middot; Tab/Enter/Backspace in keyboard review'
         : ''
     }`;
     return (
@@ -651,15 +684,44 @@ export class SelectMode {
     return out;
   }
 
-  /** Any element can be picked: the one under the pointer, or a larger one after ArrowUp. */
+  /** Walk ancestors: suggestions are stored on the candidate root, not every inner node. */
+  private suggestionFor(el: Element): Suggested | undefined {
+    let node: Element | null = el;
+    while (node) {
+      const hit = this.suggestionByEl.get(node);
+      if (hit) return hit;
+      node = composedParent(node) as Element | null;
+    }
+    return undefined;
+  }
+
+  private markFor(el: Element): { id: string; el: Element } | undefined {
+    let node: Element | null = el;
+    while (node) {
+      const id = this.resolvedIds.get(node);
+      if (id) return { id, el: node };
+      node = composedParent(node) as Element | null;
+    }
+    return undefined;
+  }
+
+  /**
+   * Any element can be picked: innermost under the pointer, or a larger one after ArrowUp.
+   * A parent component is only selected when it is the chosen chain step (or ArrowUp raised
+   * onto it), so you can click inside a component to mark properties on its children.
+   */
   private pick(path: EventTarget[]): Pick | null {
     const chain = this.chain(path);
     if (!chain.length) return null;
     const el = chain[Math.min(this.up, chain.length - 1)];
-    const id = this.resolvedIds.get(el);
-    if (id) return { kind: 'selected', id, el };
-    const suggestion = this.suggestionByEl.get(el);
-    if (suggestion) return { kind: 'suggestion', suggestion, el };
+    const exactId = this.resolvedIds.get(el);
+    if (exactId) return { kind: 'selected', id: exactId, el };
+    if (this.up > 0) {
+      const marked = this.markFor(el);
+      if (marked) return { kind: 'selected', id: marked.id, el: marked.el };
+    }
+    const suggestion = this.suggestionFor(el);
+    if (suggestion) return { kind: 'suggestion', suggestion, el: suggestion.el };
     return { kind: 'any', el };
   }
 
@@ -686,9 +748,14 @@ export class SelectMode {
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.type !== 'click' || mouse.button !== 0) return;
 
     const picked = this.pick(event.composedPath());
+    if (event.type === 'contextmenu') {
+      if (picked?.kind === 'suggestion') this.reject([picked.suggestion]);
+      return;
+    }
+    if (event.type !== 'click' || mouse.button !== 0) return;
+
     if (!picked) {
       this.flash('Nothing selectable there.');
       return;
@@ -800,12 +867,16 @@ export class SelectMode {
 
   private openNew(el: Element, preset?: { name: string; variant?: string; kind?: ElementKind }) {
     this.target = { el };
-    const guess = preset ?? this.suggestionByEl.get(el);
-    this.showPopover(guess?.name ?? '', guess?.variant ?? '', guess?.kind ?? 'component');
+    const guess = preset ?? this.suggestionFor(el);
+    const inside = this.innermostHolderAround(el);
+    const defaultKind: ElementKind =
+      guess?.kind ?? (inside && !preset ? 'property' : 'component');
+    this.showPopover(guess?.name ?? '', guess?.variant ?? '', defaultKind);
   }
 
   private openEdit(id: string, el: Element) {
     this.target = { el, editId: id };
+    void this.send({ type: 'mark:activate', id });
     const view = this.sync?.components.find((c) => c.id === id);
     this.showPopover(view?.name ?? '', view?.variant ?? '', view?.kind ?? 'component');
   }
@@ -822,7 +893,7 @@ export class SelectMode {
       name,
       variant,
       kind,
-      similarCount: editing ? 0 : this.findSimilar(el).length,
+      similarCount: editing || kind === 'area' ? 0 : this.findSimilar(el).length,
       onSimilarHover: (on) => {
         this.previewSimilar = on;
         this.schedule();
@@ -859,7 +930,7 @@ export class SelectMode {
       return;
     }
     const el = target.el;
-    const elements = [el, ...(similar ? this.findSimilar(el) : [])];
+    const elements = [el, ...(similar && kind !== 'area' ? this.findSimilar(el) : [])];
     this.closePopover();
     await this.save(
       elements.map((e) => this.draftFor(e, name, kind, variant)),
@@ -889,20 +960,24 @@ export class SelectMode {
   // ---------------------------------------------------------------- drafts and similar elements
 
   private draftFor(el: Element, name: string, kind: ElementKind, variant = ''): ComponentDraft {
-    const parent = this.innermostHolderAround(el);
+    const parent = kind === 'area' ? undefined : this.innermostHolderAround(el);
     // a property holds nothing, so it adopts nothing
     const adoptSet = new Set(
       (kind === 'property' ? [] : [...this.resolved])
         .filter(([id, inner]) => {
           if (inner === el || !composedContains(el, inner)) return false;
-          const parentId = this.sync?.components.find((c) => c.id === id)?.parentId;
+          const mark = this.sync?.components.find((c) => c.id === id);
+          if (mark?.kind === 'area') return false;
+          const parentId = mark?.parentId;
           const parentEl = parentId ? this.resolved.get(parentId) : undefined;
           return !parentEl || !composedContains(el, parentEl) || parentEl === el;
         })
         .map(([id]) => id),
     );
     if (kind === 'area') {
-      for (const id of this.followingSiblingMemberIds(el) ?? []) adoptSet.add(id);
+      for (const id of this.followingSiblingMemberIds(el) ?? []) {
+        if (this.sync?.components.find((c) => c.id === id)?.kind !== 'area') adoptSet.add(id);
+      }
     }
 
     return {
@@ -947,7 +1022,7 @@ export class SelectMode {
       if (otherIdx <= anchorIdx) continue;
       if (composedContains(el, other) || composedContains(other, el)) continue;
       const kind = this.sync?.components.find((c) => c.id === id)?.kind;
-      if (kind === 'property') continue;
+      if (kind === 'property' || kind === 'area') continue;
       ids.push(id);
     }
     return ids.length ? ids : undefined;

@@ -1,6 +1,13 @@
 /** Side panel entry point: wires events, then loads the first state. */
-import { MAP_CHANGED } from '../shared/messages';
-import { onChange, onClick, onHover, onHoverEnd, onInput } from './actions';
+import { MAP_CHANGED, MARK_ACTIVATED } from '../shared/messages';
+import { onMarkActivated } from './actions';
+import {
+  onChange,
+  onClick,
+  onInput,
+  onMarkRowFocus,
+  onMarkRowFocusOut,
+} from './actions';
 import './render';
 import { clearRefreshPending, refresh, refreshPending, scheduleRefresh, store } from './store';
 
@@ -10,22 +17,9 @@ const refreshSoon = () => scheduleRefresh(app);
 app.addEventListener('click', (event) => void onClick(event));
 app.addEventListener('change', (event) => void onChange(event));
 app.addEventListener('input', onInput);
-// Enter in a "new navigation item" field presses its Add button
-app.addEventListener('keydown', (event) => {
-  const field = event.target as HTMLElement;
-  if (event.key !== 'Enter' || !field.dataset?.navNew) return;
-  const [platform, parent] = field.dataset.navNew.split(':');
-  app
-    .querySelector<HTMLElement>(
-      `[data-act="nav-add"][data-platform="${platform}"][data-parent="${parent}"]`,
-    )
-    ?.click();
-});
 
-// outlining elements on the page when hovering rows
-app.addEventListener('mouseover', onHover);
-app.addEventListener('mouseleave', onHoverEnd);
-
+app.addEventListener('focusin', onMarkRowFocus);
+app.addEventListener('focusout', onMarkRowFocusOut);
 // remember which <details> sections are expanded (the toggle event does not bubble, so capture it)
 app.addEventListener(
   'toggle',
@@ -50,6 +44,7 @@ app.addEventListener('focusout', () => {
 // the service worker tells us when the annotations changed; browser events tell us the active tab changed
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === MAP_CHANGED) refreshSoon();
+  if (message?.type === MARK_ACTIVATED) onMarkActivated(message);
 });
 chrome.tabs.onActivated.addListener(refreshSoon);
 chrome.tabs.onUpdated.addListener((_tabId, info) => {

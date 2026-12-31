@@ -6,7 +6,7 @@
  *   node scripts/build.mjs --minify   smaller output (readable output is the default)
  */
 import { build, context } from 'esbuild';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, watchFile } from 'node:fs';
 import { resolve } from 'node:path';
 import { writeIcons } from './icons.mjs';
 
@@ -80,12 +80,19 @@ const pages = {
   format: 'iife',
 };
 
+/** Files that go into dist/ as they are: source path -> name in dist/. */
+const STATIC_FILES = {
+  'manifest.json': 'manifest.json',
+  'src/sidepanel/sidepanel.html': 'sidepanel.html',
+  'src/sidepanel/sidepanel.css': 'sidepanel.css',
+  'src/viewer/canvas.html': 'canvas.html',
+  'src/viewer/viewer.css': 'canvas.css',
+};
+
+const copyStatic = (source) => copyFileSync(source, `dist/${STATIC_FILES[source]}`);
+
 function copyStaticFiles() {
-  copyFileSync('manifest.json', 'dist/manifest.json');
-  copyFileSync('src/sidepanel/sidepanel.html', 'dist/sidepanel.html');
-  copyFileSync('src/sidepanel/sidepanel.css', 'dist/sidepanel.css');
-  copyFileSync('src/viewer/canvas.html', 'dist/canvas.html');
-  copyFileSync('src/viewer/viewer.css', 'dist/canvas.css');
+  Object.keys(STATIC_FILES).forEach(copyStatic);
   writeIcons('dist');
 }
 
@@ -94,6 +101,14 @@ if (watch) {
     await (await context(options)).watch();
   }
   copyStaticFiles();
+  // esbuild only watches what it bundles, so these need watching of their own.
+  // watchFile (polling) keeps working when an editor replaces the file on save.
+  for (const source of Object.keys(STATIC_FILES)) {
+    watchFile(source, { interval: 300 }, () => {
+      copyStatic(source);
+      console.log(`copied ${source}`);
+    });
+  }
   console.log('watching for changes...');
 } else {
   await Promise.all([build(background), build(pages)]);

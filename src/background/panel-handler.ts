@@ -3,6 +3,7 @@ import { deleteDocRecord, ensureCanvasMeta } from '../shared/db';
 import {
   deleteComponent,
   emptyDoc,
+  insertGrouping,
   renameComponent,
   setKind,
   setParent,
@@ -18,7 +19,6 @@ import {
   changeCard,
   clearCanvas,
   createCanvas,
-  editNavigation,
   exportCanvas,
   getActiveCanvas,
   moveCardTo,
@@ -173,11 +173,17 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
 
     case 'panel:setKind': {
       const doc = await docOf(msg.key);
-      if (!doc || !setKind(doc, msg.id, msg.kind)) return fail('Unknown element.');
+      if (!doc?.components[msg.id]) return fail('Unknown element.');
+      if (!setKind(doc, msg.id, msg.kind)) {
+        return fail(
+          msg.kind === 'area'
+            ? 'Add a grouping outline and put this mark inside it instead.'
+            : 'Could not change kind.',
+        );
+      }
       const component = doc.components[msg.id];
       const origin = originOf(doc.url);
-      if (origin) {
-        // the learned example follows: this is what look-alikes will be suggested as
+      if (origin && component.kind !== 'area') {
         await updateLearned(origin, (l) =>
           moveExample(
             l,
@@ -203,6 +209,15 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return ok();
     }
 
+    case 'panel:createGrouping': {
+      const doc = await docOf(msg.key);
+      if (!doc) return fail('Unknown page.');
+      const result = insertGrouping(doc);
+      if (!result.ok) return fail(result.error);
+      await afterMutation(doc.key);
+      return ok();
+    }
+
     // ---------------------------------------------------------------- learning
 
     case 'panel:resetLearned':
@@ -216,7 +231,7 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
       return { ok: true };
 
     case 'panel:highlight':
-      void sendToTab(msg.tabId, { type: 'highlight', id: msg.id });
+      void sendToTab(msg.tabId, { type: 'highlight', id: msg.id, scroll: msg.scroll });
       return { ok: true };
 
     // ---------------------------------------------------------------- page
@@ -257,11 +272,6 @@ export async function handlePanel(msg: PanelMsg): Promise<PanelReply> {
 
     case 'panel:canvasMove':
       return moveCardTo(msg.id, msg.x, msg.y);
-
-    case 'panel:nav': {
-      const reply = await editNavigation(msg);
-      return reply.ok ? ok() : reply;
-    }
 
     case 'panel:canvasTitle':
       await setCanvasTitle(msg.title);

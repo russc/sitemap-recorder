@@ -15,22 +15,17 @@ import {
 } from '../shared/db';
 import {
   Canvas,
-  PLATFORMS,
-  PLATFORM_LABEL,
   addCard,
+  addShot,
   cardList,
-  clearVersion,
-  cleanPlace,
   deleteCard,
-  editNav,
   emptyCanvas,
   moveCard,
-  navTitles,
   newCanvasId,
+  removeShot,
   renameCard,
-  setPlace,
-  setVersion,
   shotKey,
+  summarize,
 } from '../shared/canvas';
 import type { CanvasExportResult, PanelMsg, PanelReply } from '../shared/messages';
 import { pageKeyOf } from '../shared/page-key';
@@ -107,27 +102,15 @@ export async function removeCanvas(id: string): Promise<PanelReply> {
 
 type AddMsg = Extract<PanelMsg, { type: 'panel:canvasAdd' }>;
 
-/** Captures the active page with its marks and files it on the chosen card and platform. */
+/** Captures the active page and appends a snapshot to the chosen card. */
 export async function addPageToCanvas(tab: chrome.tabs.Tab, msg: AddMsg): Promise<PanelReply> {
   const { id: canvasId, canvas } = await getActiveCanvas();
   const existing = msg.cardId ? canvas.cards[msg.cardId] : undefined;
   if (msg.cardId && !existing) return { ok: false, error: 'That card no longer exists.' };
   if (!existing && !msg.newCard?.title.trim()) return { ok: false, error: 'Give the card a name.' };
-  if (!PLATFORMS.includes(msg.platform)) return { ok: false, error: 'Choose web or mobile.' };
-  if (msg.place && !cleanPlace(canvas.nav, msg.platform, msg.place)) {
-    return { ok: false, error: 'That place is not in the navigation.' };
-  }
-
-  const pageKey = pageKeyOf(tab.url!);
-  const current = existing?.[msg.platform];
-  if (current && current.pageKey !== pageKey && !msg.replace) {
-    return {
-      ok: false,
-      confirm: `"${existing!.title}" already has a ${PLATFORM_LABEL[msg.platform].toLowerCase()} page (${hostOf(current.url)}). Replace it?`,
-    };
-  }
 
   const capture = await capturePage(tab);
+  const pageKey = pageKeyOf(tab.url!);
 
   let card;
   if (existing) card = existing;
@@ -136,7 +119,8 @@ export async function addPageToCanvas(tab: chrome.tabs.Tab, msg: AddMsg): Promis
     if (!added.ok) return { ok: false, error: added.error };
     card = added.card;
   }
-  const result = setVersion(canvas, card.id, msg.platform, {
+
+  const result = addShot(canvas, card.id, {
     pageKey,
     url: tab.url!,
     title: tab.title ?? '',
@@ -145,22 +129,14 @@ export async function addPageToCanvas(tab: chrome.tabs.Tab, msg: AddMsg): Promis
     height: capture.height,
     scale: capture.scale,
     marks: capture.marks,
-    place: msg.place ?? current?.place,
   });
   if (!result.ok) return { ok: false, error: result.error };
-  await putShot(shotKey(canvasId, card.id, msg.platform), capture.png);
+
+  await putShot(shotKey(canvasId, card.id, result.shot.id), capture.png);
   await save(canvasId, canvas);
   broadcast();
-  return { ok: true, cardId: card.id };
+  return { ok: true, cardId: card.id, shotId: result.shot.id };
 }
-
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-};
 
 // ---------------------------------------------------------------- editing
 
@@ -174,18 +150,15 @@ export async function changeCard(
   if ('title' in change) {
     const result = renameCard(canvas, msg.id, change.title);
     if (!result.ok) return { ok: false, error: result.error };
-  } else if ('place' in change) {
-    const { platform, place } = change.place;
-    const result = setPlace(canvas, msg.id, platform, place ?? undefined);
-    if (!result.ok) return { ok: false, error: result.error };
-  } else if ('clearPlatform' in change) {
-    if (clearVersion(canvas, msg.id, change.clearPlatform)) {
-      await deleteShot(shotKey(canvasId, msg.id, change.clearPlatform));
-    }
+  } else if ('removeShot' in change) {
+    const removed = removeShot(canvas, msg.id, change.removeShot);
+    if (removed) await deleteShot(shotKey(canvasId, msg.id, change.removeShot));
   } else {
     const removed = deleteCard(canvas, msg.id);
     if (removed) {
-      for (const platform of PLATFORMS) await deleteShot(shotKey(canvasId, removed.id, platform));
+      for (const shot of removed.shots) {
+        await deleteShot(shotKey(canvasId, removed.id, shot.id));
+      }
     }
   }
   await save(canvasId, canvas);
@@ -200,17 +173,6 @@ export async function moveCardTo(id: string, x: number, y: number): Promise<Pane
   return { ok: true };
 }
 
-export async function editNavigation(
-  msg: Extract<PanelMsg, { type: 'panel:nav' }>,
-): Promise<PanelReply> {
-  const { id: canvasId, canvas } = await getActiveCanvas();
-  const result = editNav(canvas, msg.platform, msg.op);
-  if (!result.ok) return { ok: false, error: result.error };
-  await save(canvasId, canvas);
-  broadcast();
-  return { ok: true };
-}
-
 export async function setCanvasTitle(title: string): Promise<PanelReply> {
   const { id: canvasId, canvas } = await getActiveCanvas();
   canvas.title = title.trim() || emptyCanvas().title;
@@ -220,11 +182,10 @@ export async function setCanvasTitle(title: string): Promise<PanelReply> {
   return { ok: true };
 }
 
-/** Removes every card and picture on the active canvas. Its navigation tabs stay. */
+/** Removes every card and picture on the active canvas. */
 export async function clearCanvas(): Promise<PanelReply> {
   const { id: canvasId, canvas } = await getActiveCanvas();
-  const nav = canvas.nav;
-  const next = { ...emptyCanvas(canvas.title), nav };
+  const next = emptyCanvas(canvas.title);
   await deleteShotsForCanvas(canvasId);
   cache = next;
   await save(canvasId, next);
@@ -271,7 +232,7 @@ export function buildCanvasHtml(data: ViewerData): string {
 export async function exportCanvas(returnData = false): Promise<CanvasExportResult> {
   const { id: canvasId, canvas } = await getActiveCanvas();
   const cards = cardList(canvas);
-  if (!cards.some((c) => c.web || c.mobile)) {
+  if (!cards.some((c) => c.shots.length)) {
     throw new Error('Add at least one page to the canvas first.');
   }
 
@@ -285,55 +246,35 @@ export async function exportCanvas(returnData = false): Promise<CanvasExportResu
   const pngs: { name: string; url: string }[] = [];
 
   for (const card of cards) {
-    const viewer: ViewerData['cards'][number] = {
-      id: card.id,
-      title: card.title,
-      createdAt: card.createdAt,
-      x: card.x,
-      y: card.y,
-    };
-    const json: Record<string, unknown> = { id: card.id, title: card.title, x: card.x, y: card.y };
-    for (const platform of PLATFORMS) {
-      const version = card[platform];
-      if (!version) continue;
-      const blob = await getShot(shotKey(canvasId, card.id, platform));
-      const file = `images/${card.id}-${platform}.png`;
+    const viewerShots: ViewerData['cards'][number]['shots'] = [];
+    const jsonShots: unknown[] = [];
+    for (const shot of card.shots) {
+      const blob = await getShot(shotKey(canvasId, card.id, shot.id));
+      const file = `images/${card.id}-${shot.id}.png`;
       const url = blob ? await blobToDataUrl(blob) : '';
       if (blob) {
         images[file] = url;
         pngs.push({ name: `${folder}/${file}`, url });
       }
-      viewer[platform] = { ...version, image: url };
-      const { pageKey: _pageKey, place, ...rest } = version;
-      json[platform] = {
-        ...rest,
-        nav: navTitles(canvas.nav, platform, place),
-        image: blob ? file : undefined,
-      };
+      const { pageKey: _pk, ...jsonRest } = shot;
+      viewerShots.push({ ...shot, image: url });
+      jsonShots.push({ ...jsonRest, image: blob ? file : undefined });
     }
-    viewerCards.push(viewer);
-    jsonCards.push(json);
+    viewerCards.push({
+      id: card.id,
+      title: card.title,
+      createdAt: card.createdAt,
+      x: card.x,
+      y: card.y,
+      shots: viewerShots,
+    });
+    jsonCards.push({ id: card.id, title: card.title, x: card.x, y: card.y, shots: jsonShots });
   }
 
   const exportedAt = now.toISOString();
-  const html = buildCanvasHtml({
-    title: canvas.title,
-    exportedAt,
-    nav: canvas.nav,
-    cards: viewerCards,
-  });
-  const navJson = (platform: 'web' | 'mobile') =>
-    canvas.nav[platform].map((i) => ({
-      title: i.title,
-      children: i.children.map((c) => c.title),
-    }));
+  const html = buildCanvasHtml({ title: canvas.title, exportedAt, cards: viewerCards });
   const json = JSON.stringify(
-    {
-      title: canvas.title,
-      exportedAt,
-      nav: { web: navJson('web'), mobile: navJson('mobile') },
-      cards: jsonCards,
-    },
+    { title: canvas.title, exportedAt, cards: jsonCards },
     null,
     2,
   );
@@ -364,3 +305,5 @@ export const openCanvas = (canvasId?: string, cardId?: string) => {
     url: chrome.runtime.getURL('canvas.html') + (q ? `?${q}` : '') + hash,
   });
 };
+
+export { summarize };

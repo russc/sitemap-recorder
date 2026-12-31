@@ -74,7 +74,7 @@ function main() {
         select.actOnSuggestions(msg.action, msg.ids);
         break;
       case 'highlight':
-        select.highlight(msg.id);
+        select.highlight(msg.id, !!msg.scroll);
         break;
     }
     sendResponse(true);

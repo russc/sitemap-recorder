@@ -53,12 +53,14 @@ body {
 }
 .card {
   position: absolute;
+  box-sizing: border-box;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 14px;
   box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
   cursor: default;
+  overflow: visible;
 }
 .card.movable {
   cursor: grab;
@@ -105,17 +107,19 @@ body {
   color: var(--muted);
   font-size: 12px;
 }
-.slots {
+.shots {
   display: flex;
-  gap: 12px;
+  flex-flow: row nowrap;
+  gap: 10px;
   align-items: flex-start;
 }
-.slot {
-  flex: none;
+.shot-block {
+  flex: 0 0 380px;
+  width: 380px;
+  max-width: 380px;
 }
-.slot-label {
+.shot-label {
   display: flex;
-  justify-content: space-between;
   gap: 6px;
   height: 22px;
   font-size: 12px;
@@ -123,17 +127,10 @@ body {
   overflow: hidden;
   white-space: nowrap;
 }
-.slot-label strong {
-  color: var(--ink);
-}
-.slot-label span {
+.shot-label span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.slot-label span.place,
-.lb-side .place {
-  color: var(--accent);
-  font-weight: 600;
+  color: var(--ink);
 }
 .shot {
   display: block;

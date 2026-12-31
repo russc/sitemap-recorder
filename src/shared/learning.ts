@@ -73,6 +73,7 @@ export function recordAccepted(
   variant?: string,
   kind?: ElementKind,
 ): LearnedExample[] {
+  if (kind === 'area') return learned;
   return upsert(
     learned,
     signature,

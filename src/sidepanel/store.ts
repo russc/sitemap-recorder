@@ -2,7 +2,6 @@
  * Side panel state and the single channel to the service worker.
  * Views read from `store`; actions mutate it and ask `render` to redraw.
  */
-import type { Platform } from '../shared/canvas';
 import type { PanelMsg, PanelReply, PanelState } from '../shared/messages';
 
 export type PanelTab = 'marks' | 'add' | 'canvas' | 'settings';
@@ -16,7 +15,9 @@ export const store = {
   /** which collapsible sections are expanded; survives re-renders */
   openSections: new Set<string>(['suggestions']),
   /** the "Add to canvas" form; kept here so a re-render does not reset it */
-  addForm: { platform: 'web' as Platform, target: '', title: '', place: '' },
+  addForm: { target: '', title: '' },
+  /** mark row to show as active (from page selection or panel focus) */
+  activeMarkId: null as string | null,
 };
 
 /** Value for the `open` attribute of a <details data-section="..."> element. */

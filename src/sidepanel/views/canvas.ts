@@ -1,5 +1,4 @@
-/** The canvas: adding the page to it as a card's web or mobile page, and the list of cards. */
-import { Nav, NavPlace, PLATFORMS, PLATFORM_LABEL, Platform, navLabel } from '../../shared/canvas';
+/** The canvas: add captures to cards and manage the card list. */
 import type { CardSummary } from '../../shared/canvas';
 import { esc } from '../html';
 import { store } from '../store';
@@ -13,61 +12,16 @@ const hostOf = (url: string) => {
   }
 };
 
-// ---------------------------------------------------------------- places in the navigation
-
-/** A place as a select value: the item, or `item:child`. */
-export const placeValue = (place?: NavPlace) =>
-  place ? (place.childId ? `${place.itemId}:${place.childId}` : place.itemId) : '';
-
-export function parsePlace(value: string): NavPlace | undefined {
-  if (!value) return undefined;
-  const [itemId, childId] = value.split(':');
-  return childId ? { itemId, childId } : { itemId };
-}
-
-/** The tabs of a platform's navigation as <option>s (secondary items indented). */
-function placeOptions(nav: Nav, platform: Platform, selected: string): string {
-  return nav[platform]
-    .map((item) => {
-      const rows = [{ value: item.id, text: item.title }].concat(
-        item.children.map((c) => ({
-          value: `${item.id}:${c.id}`,
-          text: `\u00a0\u00a0› ${c.title}`,
-        })),
-      );
-      return rows
-        .map(
-          (r) =>
-            `<option value="${esc(r.value)}" ${r.value === selected ? 'selected' : ''}>${esc(r.text)}</option>`,
-        )
-        .join('');
-    })
-    .join('');
-}
-
-// ---------------------------------------------------------------- add this page
-
 export function canvasAddView(ctx: ViewContext): string {
   const { canvas } = ctx.state;
   const form = store.addForm;
-  const platform = form.platform;
   const marked = Object.keys(ctx.doc.components).length;
   const target = canvas.cards.find((c) => c.id === form.target);
-  const current = target?.[platform];
-  const hasNav = canvas.nav[platform].length > 0;
-  const label = PLATFORM_LABEL[platform].toLowerCase();
-
-  const platformChoice = PLATFORMS.map(
-    (p) => `<label class="row">
-      <input type="radio" name="add-platform" data-add-form="platform" value="${p}" ${platform === p ? 'checked' : ''}>
-      ${PLATFORM_LABEL[p]}
-    </label>`,
-  ).join('');
 
   const cardOptions = canvas.cards
     .map(
       (c) =>
-        `<option value="${esc(c.id)}" ${c.id === target?.id ? 'selected' : ''}>${esc(c.title)}${c[platform] ? ' (has a page)' : ''}</option>`,
+        `<option value="${esc(c.id)}" ${c.id === target?.id ? 'selected' : ''}>${esc(c.title)} (${c.shots.length} page${c.shots.length === 1 ? '' : 's'})</option>`,
     )
     .join('');
 
@@ -79,26 +33,9 @@ export function canvasAddView(ctx: ViewContext): string {
                 placeholder="${esc(ctx.state.tab?.title || 'Card name')}">
        </div>`;
 
-  const keep = current?.place ? navLabel(canvas.nav, platform, current.place) : undefined;
-  const place = hasNav
-    ? `<div class="field">
-         <label class="muted small" for="add-place">Place in the ${label} navigation</label>
-         <select id="add-place" data-add-form="place">
-           <option value="">${keep ? `Keep its place (${esc(keep)})` : 'No place yet'}</option>
-           ${placeOptions(canvas.nav, platform, form.place)}
-         </select>
-       </div>`
-    : `<div class="muted small">
-         <p>There is no ${label} navigation yet.</p>
-         <button class="small" data-act="tab" data-tab="settings">Add its tabs in Settings</button>
-       </div>`;
-
   return `
     <div class="tabpage">
-      <div class="field">
-        <span class="muted small">Which kind of page is this?</span>
-        <div class="btns">${platformChoice}</div>
-      </div>
+      <p class="muted small">Capture the current page with its marks and add it to a card. Choose the same card again to place another snapshot <strong>side by side</strong> on that card in the canvas.</p>
       <div class="field">
         <label class="muted small" for="add-card">Card</label>
         <select id="add-card" data-add-form="target">
@@ -106,39 +43,30 @@ export function canvasAddView(ctx: ViewContext): string {
         </select>
       </div>
       ${newFields}
-      ${place}
       <div class="btns">
         <button class="primary" data-act="canvas-add" ${ctx.state.exporting || !marked ? 'disabled' : ''}
-                title="Takes a picture of the whole page with the marks on it and puts it on the card">
-          ${ctx.state.exporting ? 'Capturing...' : 'Add page'}
+                title="Takes a picture of the whole page with the marks on it and adds it to the card">
+          ${ctx.state.exporting ? 'Capturing...' : 'Add to canvas'}
         </button>
       </div>
       ${marked ? '' : '<div class="muted small"><p>Mark something on this page first.</p></div>'}
     </div>`;
 }
 
-// ---------------------------------------------------------------- the cards
-
-function platformRow(ctx: ViewContext, card: CardSummary, platform: Platform): string {
-  const { nav } = ctx.state.canvas;
-  const version = card[platform];
-  const name = PLATFORM_LABEL[platform];
-  if (!version) return `<div class="chips"><span class="chip off">${name}: empty</span></div>`;
-
-  const options = nav[platform].length
-    ? `<select data-card-place="${esc(card.id)}:${platform}" title="Place in the ${name.toLowerCase()} navigation">
-         <option value="">No place</option>${placeOptions(nav, platform, placeValue(version.place))}
-       </select>`
-    : '';
-  return `
-    <div class="platform-row">
-      <span class="chip on" title="${esc(version.url)}">
-        ${name}: ${esc(hostOf(version.url))}
-        <button class="chip-x" data-act="canvas-clear-platform" data-id="${esc(card.id)}" data-platform="${platform}"
-                title="Remove the ${name.toLowerCase()} page" aria-label="Remove the ${name.toLowerCase()} page">&#10005;</button>
-      </span>
-      ${options}
-    </div>`;
+function shotChips(card: CardSummary): string {
+  if (!card.shots.length) {
+    return '<div class="chips"><span class="chip off">No pages yet</span></div>';
+  }
+  return `<div class="chips">${card.shots
+    .map(
+      (s) =>
+        `<span class="chip on" title="${esc(s.url)}">
+          ${esc(s.title || hostOf(s.url))}
+          <button class="chip-x" data-act="canvas-remove-shot" data-id="${esc(card.id)}" data-shot="${esc(s.id)}"
+                  title="Remove this snapshot" aria-label="Remove snapshot">&#10005;</button>
+        </span>`,
+    )
+    .join('')}</div>`;
 }
 
 function cardRow(ctx: ViewContext, card: CardSummary): string {
@@ -146,7 +74,7 @@ function cardRow(ctx: ViewContext, card: CardSummary): string {
     <div class="item comp">
       <div class="grow stack">
         <input type="text" data-card-name="${esc(card.id)}" value="${esc(card.title)}" placeholder="Name">
-        ${PLATFORMS.map((p) => platformRow(ctx, card, p)).join('')}
+        ${shotChips(card)}
       </div>
       <div class="stack">
         <button class="small" data-act="canvas-link" data-id="${esc(card.id)}" title="Copy a link that opens the canvas on this card">Link</button>
@@ -157,7 +85,7 @@ function cardRow(ctx: ViewContext, card: CardSummary): string {
 
 export function canvasCardsView(ctx: ViewContext): string {
   const { canvas, exporting } = ctx.state;
-  const pictures = canvas.cards.reduce((n, c) => n + PLATFORMS.filter((p) => c[p]).length, 0);
+  const pictures = canvas.cards.reduce((n, c) => n + c.shots.length, 0);
 
   const body = canvas.cards.length
     ? `<div class="list">${canvas.cards.map((c) => cardRow(ctx, c)).join('')}</div>`

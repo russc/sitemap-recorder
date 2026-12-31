@@ -1,10 +1,8 @@
 /** Click, change and hover handlers for the side panel (event delegation on #app). */
-import { PLATFORM_LABEL, Platform } from '../shared/canvas';
 import type { PanelMsg } from '../shared/messages';
 import type { ElementKind } from '../shared/types';
-import { PanelTab, call, refresh, store, toast } from './store';
+import { PanelTab, call, refresh, render, store, toast } from './store';
 import { cardUrl } from '../viewer/link';
-import { parsePlace } from './views/canvas';
 
 // ---------------------------------------------------------------- clicks
 
@@ -14,8 +12,18 @@ export async function onClick(event: MouseEvent) {
   const tab = store.state.tab;
   const doc = store.state.doc;
   const act = button.dataset.act!;
-  const canvasOnly = act === 'canvas-new' || act === 'canvas-drop' || act === 'canvas-open';
-  if ((!tab || !doc) && !canvasOnly) return;
+  const noPageTab = new Set([
+    'canvas-new',
+    'canvas-drop',
+    'canvas-open',
+    'canvas-export',
+    'canvas-clear',
+    'canvas-remove-shot',
+    'canvas-delete',
+    'canvas-link',
+    'tab',
+  ]);
+  if (!noPageTab.has(act) && (!tab || !doc)) return;
 
   const id = button.dataset.id ?? '';
   const key = doc?.key ?? '';
@@ -26,19 +34,19 @@ export async function onClick(event: MouseEvent) {
       break;
 
     case 'select-toggle':
-      await call({ type: 'panel:setSelecting', tabId: tab.id, on: !store.state.selecting });
+      await call({ type: 'panel:setSelecting', tabId: tab!.id, on: !store.state.selecting });
       break;
 
     case 'accept':
     case 'reject':
-      await call({ type: 'panel:suggestion', tabId: tab.id, action: act, ids: [id] });
+      await call({ type: 'panel:suggestion', tabId: tab!.id, action: act, ids: [id] });
       break;
 
     case 'accept-all':
     case 'reject-all':
       await call({
         type: 'panel:suggestion',
-        tabId: tab.id,
+        tabId: tab!.id,
         action: act === 'accept-all' ? 'accept' : 'reject',
         ids: store.state.suggestions.map((s) => s.id),
       });
@@ -52,23 +60,27 @@ export async function onClick(event: MouseEvent) {
       await call({ type: 'panel:deleteComponent', key, id });
       break;
 
+    case 'add-grouping':
+      await call({ type: 'panel:createGrouping', key });
+      break;
+
     case 'learned-reset':
       if (
-        tab.origin &&
+        tab!.origin &&
         confirm('Forget the names learned on this site? Marked elements are kept.')
       ) {
-        await call({ type: 'panel:resetLearned', origin: tab.origin });
+        await call({ type: 'panel:resetLearned', origin: tab!.origin });
       }
       break;
 
     case 'canvas-add':
-      await addPage(tab.id, doc.title);
+      await addPage(tab!.id, doc!.title);
       break;
 
-    case 'canvas-clear-platform': {
-      const platform = button.dataset.platform as Platform;
-      if (confirm(`Remove the ${PLATFORM_LABEL[platform].toLowerCase()} page from this card?`)) {
-        await call({ type: 'panel:canvasCard', id, change: { clearPlatform: platform } });
+    case 'canvas-remove-shot': {
+      const shot = button.dataset.shot ?? '';
+      if (shot && confirm('Remove this snapshot from the card?')) {
+        await call({ type: 'panel:canvasCard', id, change: { removeShot: shot } });
       }
       break;
     }
@@ -103,7 +115,7 @@ export async function onClick(event: MouseEvent) {
     }
 
     case 'canvas-drop': {
-      const current = store.state.canvases.find((c) => c.id === store.state.activeCanvasId);
+      const current = store.state!.canvases.find((c) => c.id === store.state!.activeCanvasId);
       if (
         current &&
         confirm(`Remove "${current.title}" and all of its cards? This cannot be undone.`)
@@ -126,38 +138,8 @@ export async function onClick(event: MouseEvent) {
     }
 
     case 'canvas-clear':
-      if (confirm('Remove every card and picture from the canvas? The navigation tabs stay.')) {
+      if (confirm('Remove every card and picture from the canvas?')) {
         await call({ type: 'panel:canvasClear' });
-      }
-      break;
-
-    case 'nav-add': {
-      const platform = button.dataset.platform as Platform;
-      const parentId = button.dataset.parent || undefined;
-      const field = document.querySelector<HTMLInputElement>(
-        `[data-nav-new="${platform}:${button.dataset.parent ?? ''}"]`,
-      );
-      if (field?.value.trim()) {
-        await call({ type: 'panel:nav', platform, op: { add: { title: field.value, parentId } } });
-      }
-      break;
-    }
-
-    case 'nav-move':
-      await call({
-        type: 'panel:nav',
-        platform: button.dataset.platform as Platform,
-        op: { move: { id, by: button.dataset.by === '-1' ? -1 : 1 } },
-      });
-      break;
-
-    case 'nav-remove':
-      if (confirm('Remove this navigation item? Pages that sit in it lose that place.')) {
-        await call({
-          type: 'panel:nav',
-          platform: button.dataset.platform as Platform,
-          op: { remove: { id } },
-        });
       }
       break;
 
@@ -179,15 +161,15 @@ export async function onChange(event: Event) {
   const doc = state?.doc;
   if (!state || !tab) return;
   const data = input.dataset;
-  const checked = input.checked;
+  const checked = input instanceof HTMLInputElement ? input.checked : false;
 
   let message: PanelMsg | null = null;
 
   // Text typed into these fields is only read when a button is pressed. Redrawing the panel
   // when the field loses focus would replace that button between mouse-down and mouse-up,
   // and the click would be lost.
-  if (data.navNew !== undefined || data.addForm === 'title') {
-    readForm(input);
+  if (data.addForm === 'title') {
+    if (input instanceof HTMLInputElement) readForm(input);
     return;
   }
   if (data.canvasSelect !== undefined) {
@@ -208,36 +190,26 @@ export async function onChange(event: Event) {
     message = messageForField(doc.key, input);
   }
 
-  if (message) await call(message);
+  if (message) {
+    const reply = await call(message);
+    if (reply.state) {
+      store.state = reply.state;
+      render();
+      return;
+    }
+  }
   void refresh();
 }
 
 /** Fields that edit what is marked on the current page. */
-function messageForField(key: string, input: HTMLInputElement): PanelMsg | null {
+function messageForField(key: string, input: HTMLInputElement | HTMLSelectElement): PanelMsg | null {
   const data = input.dataset;
 
   if (data.cardName) {
     return { type: 'panel:canvasCard', id: data.cardName, change: { title: input.value } };
   }
-  if (data.cardPlace) {
-    const [id, platform] = data.cardPlace.split(':');
-    const place = parsePlace(input.value) ?? null;
-    return {
-      type: 'panel:canvasCard',
-      id,
-      change: { place: { platform: platform as Platform, place } },
-    };
-  }
   if (data.canvasTitle !== undefined) {
     return { type: 'panel:canvasTitle', title: input.value };
-  }
-  if (data.navName) {
-    const [platform, id] = data.navName.split(':');
-    return {
-      type: 'panel:nav',
-      platform: platform as Platform,
-      op: { rename: { id, title: input.value } },
-    };
   }
   if (data.compName) {
     return { type: 'panel:renameComponent', key, id: data.compName, name: input.value };
@@ -245,7 +217,7 @@ function messageForField(key: string, input: HTMLInputElement): PanelMsg | null 
   if (data.compVariant !== undefined) {
     return { type: 'panel:setVariant', key, id: data.compVariant, variant: input.value };
   }
-  if (data.compParent !== undefined && data.compParent !== '') {
+  if (data.compParent !== undefined) {
     return { type: 'panel:setParent', key, id: data.compParent, parentId: input.value || null };
   }
   return null;
@@ -254,74 +226,125 @@ function messageForField(key: string, input: HTMLInputElement): PanelMsg | null 
 // ---------------------------------------------------------------- the "Add to canvas" form
 
 /** Keeps what was typed or chosen in the form. */
-function readForm(input: HTMLInputElement) {
+function readForm(input: HTMLInputElement | HTMLSelectElement) {
   const form = store.addForm;
   switch (input.dataset.addForm) {
-    case 'platform':
-      form.platform = input.value as Platform;
-      // the other platform has other tabs
-      form.place = '';
-      break;
     case 'target':
       form.target = input.value;
       break;
     case 'title':
       form.title = input.value;
       break;
-    case 'place':
-      form.place = input.value;
-      break;
   }
 }
 
-/** Typing in the form is remembered as it happens (the panel is not redrawn while typing). */
+const renameTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Typing in the form is remembered; mark names save after a short pause. */
 export function onInput(event: Event) {
   const input = event.target as HTMLInputElement;
-  if (input.dataset.addForm) readForm(input);
+  if (input.dataset.addForm) {
+    readForm(input);
+    return;
+  }
+  const doc = store.state?.doc;
+  if (!doc || !input.dataset.compName) return;
+  const id = input.dataset.compName;
+  const key = doc.key;
+  clearTimeout(renameTimers.get(id));
+  renameTimers.set(
+    id,
+    setTimeout(() => {
+      renameTimers.delete(id);
+      void call({ type: 'panel:renameComponent', key, id, name: input.value });
+    }, 400),
+  );
 }
 
 async function addPage(tabId: number, pageTitle: string) {
   const form = store.addForm;
   const target = store.state!.canvas.cards.find((c) => c.id === form.target);
   const title = form.title.trim() || store.state?.tab?.title || pageTitle;
-  const base = {
-    type: 'panel:canvasAdd' as const,
+  const msg: PanelMsg = {
+    type: 'panel:canvasAdd',
     tabId,
-    platform: form.platform,
-    place: parsePlace(form.place),
     ...(target ? { cardId: target.id } : { newCard: { title } }),
   };
 
   store.state!.exporting = true;
   void refresh();
-  let reply = await call(base);
-  if (reply.confirm && confirm(reply.confirm)) {
-    reply = await call({ ...base, replace: true });
-  }
+  const reply = await call(msg);
   if (reply.ok) {
-    // stay on the card, so that the other platform's page is one choice away
     if (reply.cardId) form.target = reply.cardId;
     form.title = '';
-    toast(`Added to the canvas (${PLATFORM_LABEL[form.platform]}).`);
+    toast('Added to the canvas.');
   }
 }
 
-// ---------------------------------------------------------------- hover: outline the element on the page
+// ---------------------------------------------------------------- marks list: outline on focus
 
 let highlighted: string | null = null;
 
-function highlight(id: string | null) {
+function outlineOnPage(id: string | null, scroll: boolean) {
   const tab = store.state?.tab;
-  if (!tab || id === highlighted) return;
+  if (!tab) return;
   highlighted = id;
-  void call({ type: 'panel:highlight', tabId: tab.id, id });
+  store.activeMarkId = id;
+  void call({ type: 'panel:highlight', tabId: tab.id, id, scroll });
 }
 
-export function onHover(event: MouseEvent) {
-  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-highlight]');
-  highlight(row?.dataset.highlight ?? null);
+function highlight(id: string | null, scroll: boolean) {
+  const tab = store.state?.tab;
+  if (!tab) return;
+  if (!id) {
+    if (highlighted === null && store.activeMarkId === null) return;
+    highlighted = null;
+    store.activeMarkId = null;
+    void call({ type: 'panel:highlight', tabId: tab.id, id: null });
+    render();
+    return;
+  }
+  if (id === highlighted && !scroll && store.activeMarkId === id) return;
+  outlineOnPage(id, scroll);
+  if (scroll) revealMarkRow(id);
 }
 
-export function onHoverEnd() {
-  highlight(null);
+/** Scroll the marks list to a row (switches to the Marks tab). */
+export function revealMarkRow(id: string) {
+  store.tab = 'marks';
+  store.activeMarkId = id;
+  render();
+  requestAnimationFrame(() => {
+    const root = document.getElementById('app');
+    const row = root?.querySelector<HTMLElement>(`[data-highlight="${CSS.escape(id)}"]`);
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+export function onMarkActivated(message: { tabId: number; id: string }) {
+  if (store.state?.tab?.id !== message.tabId) return;
+  highlighted = message.id;
+  revealMarkRow(message.id);
+}
+
+const markRow = (target: EventTarget | null) =>
+  target instanceof HTMLElement ? target.closest<HTMLElement>('[data-highlight]') : null;
+
+const MARK_ROW_INTERACTIVE =
+  'a, button, input, select, textarea, label, .field, .kinds, .btns, [data-act]';
+
+/** Focusing a field in a mark row reveals that mark on the page without re-rendering the panel. */
+export function onMarkRowFocus(event: FocusEvent) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || !target.closest('input, select, textarea')) return;
+  const row = markRow(target);
+  if (!row) return;
+  outlineOnPage(row.dataset.highlight ?? null, false);
+}
+
+export function onMarkRowFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget;
+  if (next instanceof HTMLElement && next.closest(MARK_ROW_INTERACTIVE)) return;
+  if (markRow(next)) return;
+  highlight(null, false);
 }

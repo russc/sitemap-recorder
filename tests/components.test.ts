@@ -4,6 +4,11 @@ import {
   componentTree,
   deleteComponent,
   emptyDoc,
+  canGroupAllComponentSiblings,
+  canGroupWithNextSibling,
+  groupAllComponentSiblings,
+  groupWithNextSibling,
+  insertGrouping,
   renameComponent,
   normalizeDoc,
   setKind,
@@ -85,16 +90,16 @@ describe('components', () => {
 });
 
 describe('kinds', () => {
-  it('are content area, component (the default) or property, and only areas are prefixed', () => {
+  it('groupings come from the panel; components and properties are marked on the page', () => {
     const { doc, add } = setup();
-    const area = add('Main', 'main', undefined, 'area');
+    const area = insertGrouping(doc, null, 'Main');
+    if (!area.ok) throw new Error(area.error);
     const card = add('Card', 'app-card');
     const title = add('Title', 'h3', undefined, 'property');
-    expect([area.kind, card.kind, title.kind]).toEqual(['area', 'component', 'property']);
-    expect(componentTitle(area)).toBe('Grouping - Main');
+    expect([area.component.kind, card.kind, title.kind]).toEqual(['area', 'component', 'property']);
+    expect(componentTitle(area.component)).toBe('Grouping - Main');
     expect(componentTitle(card)).toBe('Card');
     expect(componentTitle(title)).toBe('Title');
-    expect(doc.components[area.id].kind).toBe('area');
   });
 
   it('shows the variant after the name: "Card - Alert", "Content Area - Main - Wide"', () => {
@@ -108,20 +113,66 @@ describe('kinds', () => {
     );
   });
 
-  it('picking an element again can change its kind', () => {
+  it('marks cannot become groupings; only component and property', () => {
     const { doc, add } = setup();
     const first = add('Main', 'main');
-    const again = add('Main', 'main', undefined, 'area');
-    expect(again.id).toBe(first.id);
-    expect(doc.components[first.id].kind).toBe('area');
+    expect(addComponent(doc, { name: 'Main', tag: 'main', kind: 'area', selectors: selectorsFor('main'), signature: signatureOf() }).ok).toBe(false);
+    expect(setKind(doc, first.id, 'area')).toBeUndefined();
     expect(setKind(doc, first.id, 'property')?.kind).toBe('property');
     expect(setKind(doc, first.id, 'nope' as ElementKind)).toBeUndefined();
   });
 
+  it('group with next sibling only when both are components', () => {
+    const { doc, add } = setup();
+    const a = add('A', 'a', undefined, 'component');
+    const b = add('B', 'b', undefined, 'component');
+    const prop = add('P', 'p', undefined, 'property');
+    expect(canGroupWithNextSibling(doc, a.id)).toBe(true);
+    expect(canGroupWithNextSibling(doc, b.id)).toBe(false);
+    expect(canGroupWithNextSibling(doc, prop.id)).toBe(false);
+    const r = groupWithNextSibling(doc, a.id);
+    if (!r.ok) throw new Error(r.error);
+    const roots = componentTree(doc);
+    expect(roots).toHaveLength(2);
+    expect(roots[0].component.kind).toBe('area');
+    expect(roots[0].children.map((c) => c.component.name)).toEqual(['A', 'B']);
+  });
+
+  it('group all sibling components in one grouping', () => {
+    const { doc, add } = setup();
+    const a = add('A', 'a', undefined, 'component');
+    const b = add('B', 'b', undefined, 'component');
+    const c = add('C', 'c', undefined, 'component');
+    a.rect = { x: 0, y: 0, w: 10, h: 10 };
+    b.rect = { x: 0, y: 20, w: 10, h: 10 };
+    c.rect = { x: 0, y: 40, w: 10, h: 10 };
+    expect(canGroupAllComponentSiblings(doc, a.id)).toBe(true);
+    expect(canGroupAllComponentSiblings(doc, b.id)).toBe(false);
+    const r = groupAllComponentSiblings(doc, a.id);
+    if (!r.ok) throw new Error(r.error);
+    const roots = componentTree(doc);
+    expect(roots).toHaveLength(1);
+    expect(roots[0].component.kind).toBe('area');
+    expect(roots[0].children.map((n) => n.component.name)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('grouping names are unique and groupings stay top-level', () => {
+    const { doc, add } = setup();
+    const g1 = insertGrouping(doc, null, 'Main');
+    if (!g1.ok) throw new Error(g1.error);
+    expect(insertGrouping(doc, null, 'main').ok).toBe(false);
+    const g2 = insertGrouping(doc, null, 'Aside');
+    if (!g2.ok) throw new Error(g2.error);
+    const holder = add('Row', 'row', undefined, 'component');
+    expect(setParent(doc, g1.component.id, holder.id).ok).toBe(false);
+    expect(setParent(doc, g2.component.id, g1.component.id).ok).toBe(false);
+  });
+
   it('areas hold components and properties; properties hold nothing', () => {
     const { doc, add } = setup();
-    const area = add('Main', 'main', undefined, 'area');
-    const card = add('Card', 'main > app-card', area.id);
+    const area = insertGrouping(doc, null, 'Main');
+    if (!area.ok) throw new Error(area.error);
+    const card = add('Card', 'main > app-card', area.component.id);
     const title = add('Title', 'main > app-card > h3', card.id, 'property');
     const tree = componentTree(doc);
     expect(tree[0].children[0].component.id).toBe(card.id);
@@ -131,11 +182,12 @@ describe('kinds', () => {
 
   it('turning something with children into a property moves the children up', () => {
     const { doc, add } = setup();
-    const area = add('Main', 'main', undefined, 'area');
-    const card = add('Card', 'app-card', area.id);
+    const area = insertGrouping(doc, null, 'Main');
+    if (!area.ok) throw new Error(area.error);
+    const card = add('Card', 'app-card', area.component.id);
     const title = add('Title', 'h3', card.id);
     setKind(doc, card.id, 'property');
-    expect(doc.components[title.id].parentId).toBe(area.id);
+    expect(doc.components[title.id].parentId).toBe(area.component.id);
   });
 
   it('marks saved by earlier versions get a kind', () => {
